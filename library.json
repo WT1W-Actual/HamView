@@ -1,0 +1,22 @@
+{
+  "name": "ESP32-HAMAlert-Viewer",
+  "version": "1.0.0",
+  "description": "Display HAM radio alerts from hamalert.org on ESP32-S3 with TFT display",
+  "keywords": ["esp32", "ham-radio", "amateur-radio", "tft-display", "hamalert"],
+  "authors": {
+    "name": "Your Name",
+    "email": "your@email.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/hamview"
+  },
+  "license": "MIT",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "dependencies": {
+    "bodmer/TFT_eSPI": "^2.5.0",
+    "tzapu/WiFiManager": "^2.0.16-rc.2",
+    "bblanchon/ArduinoJson": "^7.0.0"
+  }
+}

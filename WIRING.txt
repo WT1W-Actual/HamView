@@ -1,0 +1,147 @@
+╔══════════════════════════════════════════════════════════════════════════╗
+║              ESP32-S3 to 480x320 TFT Display Wiring                      ║
+╚══════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────┐                        ┌──────────────────┐
+│   ESP32-S3      │                        │  480x320 TFT     │
+│   Freenove      │                        │  Display         │
+│   Tiny          │                        │  (ILI9488/etc)   │
+└─────────────────┘                        └──────────────────┘
+
+SPI CONNECTIONS:
+────────────────
+
+GPIO 11 (MOSI) ──────────────────────────> SDI/MOSI
+GPIO 12 (MISO) <────────────────────────── SDO/MISO  
+GPIO 10 (SCLK) ──────────────────────────> SCK/CLK
+GPIO 9  (CS)   ──────────────────────────> CS
+GPIO 8  (DC)   ──────────────────────────> DC/RS
+GPIO 7  (RST)  ──────────────────────────> RESET
+
+POWER CONNECTIONS:
+──────────────────
+
+3.3V ────────────────────────────────────> VCC
+GND  ────────────────────────────────────> GND
+
+OPTIONAL:
+─────────
+
+GPIO 6 ──────────────────────────────────> LED (Backlight)
+                                            Connect via resistor
+                                            (typically 100-470Ω)
+
+═══════════════════════════════════════════════════════════════════════════
+
+⚠️  IMPORTANT NOTES:
+
+1. VERIFY YOUR DISPLAY PINOUT before connecting!
+   Different manufacturers may have different pin arrangements.
+
+2. Some displays require 5V for VCC instead of 3.3V
+   Check your display's specifications!
+
+3. GPIO pins listed above are EXAMPLES
+   Adjust in TFT_eSPI User_Setup.h to match your actual wiring
+
+4. NEVER connect 5V signals directly to ESP32-S3 GPIO pins
+   The ESP32-S3 is 3.3V logic only!
+
+5. Some displays have built-in level shifters
+   Check if your display can handle 3.3V logic levels
+
+═══════════════════════════════════════════════════════════════════════════
+
+ALTERNATIVE PIN CONFIGURATIONS:
+
+Configuration 1 (HSPI):
+───────────────────────
+MISO: GPIO 13
+MOSI: GPIO 11  
+SCLK: GPIO 12
+CS:   GPIO 10
+DC:   GPIO 9
+RST:  GPIO 8
+
+Configuration 2 (VSPI - Used in example):
+─────────────────────────────────────────
+MISO: GPIO 12
+MOSI: GPIO 11
+SCLK: GPIO 10
+CS:   GPIO 9
+DC:   GPIO 8
+RST:  GPIO 7
+
+Configuration 3 (Custom):
+─────────────────────────
+Use any available GPIO pins
+Update User_Setup.h accordingly
+
+═══════════════════════════════════════════════════════════════════════════
+
+DISPLAY MODULE TYPES:
+
+Common 480x320 TFT Displays:
+────────────────────────────
+
+┌─ ILI9488 (Most common) ───────────────────────────┐
+│ - 320x480 resolution (480x320 in landscape)       │
+│ - SPI interface                                    │
+│ - Usually 3.3V or 5V compatible                    │
+│ - 8 pins: VCC, GND, CS, RESET, DC, MOSI, SCK, LED │
+└────────────────────────────────────────────────────┘
+
+┌─ ILI9341 (Smaller, 320x240) ──────────────────────┐
+│ - Also works but resolution is different           │
+│ - Very common, cheaper alternative                 │
+└────────────────────────────────────────────────────┘
+
+┌─ ST7796 (Alternative to ILI9488) ─────────────────┐
+│ - Similar specs to ILI9488                         │
+│ - May need different driver in User_Setup.h        │
+└────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════════════
+
+TESTING YOUR WIRING:
+
+Before running the HAM Alert code:
+
+1. Upload TFT_eSPI test sketch:
+   File > Examples > TFT_eSPI > Test and diagnostics > Read_User_Setup
+   
+2. Check Serial Monitor for configuration info
+
+3. Try color test:
+   File > Examples > TFT_eSPI > 160 x 128 > TFT_graphicstest_small
+
+4. If nothing appears:
+   - Check all connections
+   - Verify pin numbers in User_Setup.h
+   - Try different SPI_FREQUENCY (lower = more stable)
+   - Check display power (LED should light up)
+
+═══════════════════════════════════════════════════════════════════════════
+
+BREADBOARD LAYOUT (Simple Test):
+
+    ESP32-S3                  TFT Display
+      [USB]                     ┌─────┐
+   ┌─────────┐                 │█████│
+   │ 3V3  GND│─────────────────│VCC G│
+   │  11   12│─────────────────│MOSI │
+   │  10    9│─────────────────│SCK C│
+   │   8    7│─────────────────│DC RS│
+   │   6     │─────────────────│LED  │
+   └─────────┘                 └─────┘
+
+Use jumper wires for connections
+Keep wires as short as possible
+Use breadboard power rails for VCC/GND distribution
+
+═══════════════════════════════════════════════════════════════════════════
+
+For more help, see:
+- TFT_Setup_Example.h in this folder
+- QUICKSTART.md for full setup guide  
+- README.md for detailed documentation

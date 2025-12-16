@@ -1,6 +1,6 @@
-# HAM Alert Viewer for ESP32-S3
+# HamView - HAM Alert Viewer for ESP32-S3
 
-Display real-time HAM radio alerts from hamalert.org on a 480x320 TFT display.
+Monitor Ham Alert notifications with ESP32 and TFT Screen. Display real-time HAM radio alerts from hamalert.org on a 480x320 TFT display.
 
 ## Hardware Requirements
 

@@ -40,7 +40,7 @@ Displays real-time HAM radio DX spots from hamalert.org on a 480x320 TFT display
 Automatically managed by PlatformIO (defined in `platformio.ini`):
 
 1. **TFT_eSPI** (bodmer/TFT_eSPI@^2.5.0)
-2. **WiFiManager** (tzapu/WiFiManager@^2.0.16-rc.2) - ⚠️ Version 2.x!
+2. **WiFiManager** (tzapu/WiFiManager@^2.0.17) - ⚠️ Version 2.x!
 3. **ArduinoJson** (bblanchon/ArduinoJson@^7.0.0) - ⚠️ Version 7.x!
 
 Built-in libraries (no installation needed):

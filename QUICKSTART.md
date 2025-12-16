@@ -60,7 +60,12 @@ build_flags =
     -DSPI_FREQUENCY=27000000
 ```
 
-4. Also update the `upload_port` line with your COM port:
+4. **macOS Users**: The upload port is set to auto-detect (`/dev/cu.usbserial-*`). If needed, you can specify a specific port:
+```ini
+upload_port = /dev/cu.usbserial-1420  ; Your specific port
+```
+
+**Windows Users**: Update the upload port:
 ```ini
 upload_port = COM3  ; Change COM3 to your actual port
 ```

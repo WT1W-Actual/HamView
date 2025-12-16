@@ -12,7 +12,7 @@ Monitor Ham Alert notifications with ESP32 and TFT Screen. Display real-time HAM
 Libraries are automatically managed by PlatformIO via `platformio.ini`:
 
 1. **TFT_eSPI** (bodmer/TFT_eSPI@^2.5.0) - Display driver
-2. **WiFiManager** (tzapu/WiFiManager@^2.0.16-rc.2) - Easy WiFi configuration
+2. **WiFiManager** (tzapu/WiFiManager@^2.0.17) - Easy WiFi configuration
 3. **ArduinoJson** (bblanchon/ArduinoJson@^7.0.0) - JSON parsing
 4. **HTTPClient** - Built-in with ESP32
 5. **Preferences** - Built-in with ESP32
@@ -49,6 +49,8 @@ build_flags =
 ## Setup Instructions
 
 ### 1. First Time Setup
+
+**macOS Users**: The upload port is set to auto-detect. If you have multiple USB devices, you may need to specify the port manually in `platformio.ini`.
 
 1. Build and upload: `pio run --target upload`
 2. The device will create a WiFi access point named **"HamAlert-Setup"**

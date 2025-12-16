@@ -1,5 +1,7 @@
 #include <SPI.h>
 #include <TFT_eSPI.h>       // Hardware-specific library
+#include <FS.h>             // File System support - must be before WiFiManager
+using namespace fs;         // Make fs::FS available as FS for WiFiManager
 #include <WiFiManager.h>    // https://github.com/tzapu/WiFiManager
 #include <WiFiClient.h>
 #include <HTTPClient.h>
@@ -44,6 +46,18 @@ int displayOffset = 0;  // For scrolling
 unsigned long lastFetchTime = 0;
 const unsigned long FETCH_INTERVAL = 30000; // Fetch every 30 seconds
 bool useRestAPI = true;  // Use REST API instead of telnet
+
+// --- FUNCTION DECLARATIONS ---
+void saveParamsCallback();
+void drawHeader();
+void displayStatus(String message);
+void fetchAlertsREST();
+void parseAlertsJSON(String json);
+void addSpot(JsonObject spot);
+void connectToHamAlert();
+void processLineTelnet(String line);
+void displayAllSpots();
+void displaySpotLine(int index, int yPos);
 
 void setup() {
   Serial.begin(115200);

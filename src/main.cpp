@@ -3,10 +3,14 @@
 #include <FS.h>             // File System support - must be before WiFiManager
 using namespace fs;         // Make fs::FS available as FS for WiFiManager
 #include <WiFiManager.h>    // https://github.com/tzapu/WiFiManager
+#include <WiFi.h>
 #include <WiFiClient.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <ESPAsyncWebServer.h>
+#include <ESPmDNS.h>
+#include <esp_wifi.h>
 
 // --- PREFERENCES STORAGE ---
 Preferences preferences;
@@ -22,11 +26,82 @@ const int   hamAlertPort = 7300;
 // --- OBJECTS ---
 TFT_eSPI tft = TFT_eSPI(); 
 WiFiClient client;
+static constexpr uint16_t APP_HTTP_PORT = 8080;
+AsyncWebServer server(APP_HTTP_PORT);
+
+static constexpr int WIFI_RESET_PIN = 0; // BOOT button on most ESP32-S3 dev boards
+static constexpr unsigned long WIFI_RECONNECT_MIN_INTERVAL_MS = 5000;
+static constexpr unsigned long WIFI_RESTART_AFTER_MS = 5UL * 60UL * 1000UL; // only as a last resort
+
+static volatile bool g_wifiHasIp = false;
+static unsigned long g_lastReconnectAttemptMs = 0;
+static unsigned long g_firstDisconnectMs = 0;
+
+static void configureWiFiRadioEarly() {
+  // Safe before WiFi starts.
+  WiFi.persistent(false);
+}
+
+static void configureWiFiRadioAfterStart() {
+  // Only call once AP/STA has been started.
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);
+  (void)esp_wifi_set_ps(WIFI_PS_NONE);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+}
+
+static bool connectStaWithTimeout(const String &ssid, const String &pass, unsigned long timeoutMs) {
+  if (ssid.length() == 0) return false;
+
+  Serial.print("[WiFi] Connecting to SSID: ");
+  Serial.println(ssid);
+
+  WiFi.mode(WIFI_STA);
+  // Do NOT erase saved credentials; avoid heavy WiFi resets.
+  WiFi.disconnect(false, false);
+  delay(50);
+  configureWiFiRadioAfterStart();
+  WiFi.begin(ssid.c_str(), pass.c_str());
+
+  const unsigned long startMs = millis();
+  while (WiFi.status() != WL_CONNECTED && (millis() - startMs) < timeoutMs) {
+    delay(250);
+  }
+
+  return WiFi.status() == WL_CONNECTED;
+}
+
+static void attachWiFiEventLogging() {
+  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
+    switch (event) {
+      case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+        Serial.println("[WiFi] STA connected");
+        break;
+      case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+        g_wifiHasIp = true;
+        g_firstDisconnectMs = 0;
+        Serial.println("[WiFi] Got IP");
+        break;
+      case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+        g_wifiHasIp = false;
+        if (g_firstDisconnectMs == 0) g_firstDisconnectMs = millis();
+        Serial.print("[WiFi] Disconnected, reason=");
+        Serial.println(info.wifi_sta_disconnected.reason);
+        break;
+      default:
+        break;
+    }
+  });
+}
 
 // --- VARIABLES ---
 #define SCREEN_WIDTH  480
 #define SCREEN_HEIGHT 320
 #define MAX_SPOTS 50
+
+// Display mode
+bool hasScreen = false;  // Will be detected at startup
+bool webModeActive = false;
 
 // Spot history
 struct Spot {
@@ -47,8 +122,31 @@ unsigned long lastFetchTime = 0;
 const unsigned long FETCH_INTERVAL = 30000; // Fetch every 30 seconds
 bool useRestAPI = true;  // Use REST API instead of telnet
 
+static String urlEncode(const String &value) {
+  static const char *hex = "0123456789ABCDEF";
+  String out;
+  out.reserve(value.length() * 3);
+  for (size_t i = 0; i < value.length(); i++) {
+    const uint8_t c = static_cast<uint8_t>(value[i]);
+    const bool safe =
+      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+      c == '-' || c == '_' || c == '.' || c == '~';
+    if (safe) {
+      out += static_cast<char>(c);
+    } else {
+      out += '%';
+      out += hex[(c >> 4) & 0x0F];
+      out += hex[c & 0x0F];
+    }
+  }
+  return out;
+}
+
 // --- FUNCTION DECLARATIONS ---
 void saveParamsCallback();
+bool detectScreen();
+void setupWebServer();
+String generateWebPage();
 void drawHeader();
 void displayStatus(String message);
 void fetchAlertsREST();
@@ -61,15 +159,21 @@ void displaySpotLine(int index, int yPos);
 
 void setup() {
   Serial.begin(115200);
+  delay(1000);
+
+  configureWiFiRadioEarly();
+  attachWiFiEventLogging();
   
-  // 1. Initialize Screen
-  tft.init();
-  tft.setRotation(1); // Landscape
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setTextSize(2);
+  // 1. Detect if screen is attached
+  hasScreen = detectScreen();
   
-  tft.println("Initializing...");
+  if (hasScreen) {
+    Serial.println("Screen detected - using TFT display mode");
+    tft.println("Initializing...");
+  } else {
+    Serial.println("No screen detected - will use web mode");
+    webModeActive = true;
+  }
   
   // Load preferences
   preferences.begin("hamalert", false);
@@ -79,13 +183,35 @@ void setup() {
   filterBand = preferences.getString("band", "");
   useRestAPI = preferences.getBool("useREST", true);
   
-  tft.println("Connect to WiFi AP:");
-  tft.println(" 'HamAlert-Setup'");
-  tft.println("to configure network.");
+  if (hasScreen) {
+    tft.println("Connect to WiFi AP:");
+    tft.println(" 'HamAlert-Setup'");
+    tft.println("to configure network.");
+  }
 
   // 2. WiFi Manager (Captive Portal) with custom parameters
+  // IMPORTANT: keep WiFiManager in a limited scope so its internal WebServer
+  // gets destructed before we start our AsyncWebServer (port 80 conflict).
+  String newHamAlertUser = hamAlertUser;
+  String newHamAlertPass = hamAlertPass;
+  String newFilterCallsign = filterCallsign;
+  String newFilterBand = filterBand;
+  bool newUseRestAPI = useRestAPI;
+
+  {
   WiFiManager wm;
-  // wm.resetSettings(); // Uncomment this if you get stuck and need to reset wifi
+
+  // Only wipe WiFi credentials when BOOT is held at boot.
+  pinMode(WIFI_RESET_PIN, INPUT_PULLUP);
+  delay(25);
+  if (digitalRead(WIFI_RESET_PIN) == LOW) {
+    Serial.println("BOOT held: resetting WiFiManager settings...");
+    wm.resetSettings();
+    delay(250);
+  }
+  
+  // Set custom AP IP address (172.16.27.1)
+  wm.setAPStaticIPConfig(IPAddress(172,16,27,1), IPAddress(172,16,27,1), IPAddress(255,255,255,0));
   
   // Add custom parameters for HAM Alert credentials
   WiFiManagerParameter custom_username("username", "HAM Alert Username", hamAlertUser.c_str(), 40);
@@ -103,44 +229,139 @@ void setup() {
   wm.addParameter(&custom_apicheck);
   
   // Custom connection timeout (optional)
-  wm.setConfigPortalTimeout(300); // 5 minutes
+  // Keep portal available until the user finishes setup.
+  wm.setConfigPortalTimeout(0);
+  wm.setConnectTimeout(30);       // keep connect attempts bounded
+  wm.setBreakAfterConfig(true);   // always exit portal after Save
+  wm.setWiFiAutoReconnect(true);
+  wm.setHostname("hamview");
+  wm.setCountry("US");
+  wm.setCleanConnect(true);
+  wm.setCaptivePortalEnable(true);
+  wm.setAPClientCheck(false);
+  wm.setWebPortalClientCheck(false);
+  wm.setEnableConfigPortal(true);
+  // Fix the AP channel to avoid client flapping due to channel changes.
+  wm.setWiFiAPChannel(6);
   wm.setSaveParamsCallback(saveParamsCallback);
   
   bool res = wm.autoConnect("HamAlert-Setup"); // AP Name
 
-  if(!res) {
-    tft.println("Failed to connect. Restarting...");
-    delay(3000);
-    ESP.restart();
-  } 
+  // Ensure WiFiManager's portal server/DNS are stopped (prevents port 80 conflicts).
+  (void)wm.stopConfigPortal();
+  (void)wm.stopWebPortal();
+
+  // WiFiManager can return false even after "Save" if STA connect was flaky.
+  // Treat "saved" credentials as success and connect ourselves in STA-only mode.
+  const String savedSsid = wm.getWiFiSSID(true);
+  const String savedPass = wm.getWiFiPass(true);
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[WiFi] Not connected after portal, attempting STA connect...");
+    (void)connectStaWithTimeout(savedSsid, savedPass, 20000);
+  }
+
+  while (WiFi.status() != WL_CONNECTED) {
+    if (hasScreen) {
+      tft.println("WiFi connect failed.");
+      tft.println("Check credentials.");
+      tft.println("Reopen setup portal...");
+    }
+    Serial.println("WiFi connect failed; keeping setup portal open...");
+
+    // Start the portal again (blocks until Save/Exit).
+    (void)wm.startConfigPortal("HamAlert-Setup");
+    (void)wm.stopConfigPortal();
+    (void)wm.stopWebPortal();
+
+    const String retrySsid = wm.getWiFiSSID(true);
+    const String retryPass = wm.getWiFiPass(true);
+    (void)connectStaWithTimeout(retrySsid, retryPass, 20000);
+  }
   
-  // Save parameters
-  hamAlertUser = custom_username.getValue();
-  hamAlertPass = custom_password.getValue();
-  filterCallsign = custom_callsign.getValue();
-  filterBand = custom_band.getValue();
-  useRestAPI = String(custom_apicheck.getValue()) == "T";
+  // Capture parameters before WiFiManager is destroyed.
+  newHamAlertUser = custom_username.getValue();
+  newHamAlertPass = custom_password.getValue();
+  newFilterCallsign = custom_callsign.getValue();
+  newFilterBand = custom_band.getValue();
+  newUseRestAPI = String(custom_apicheck.getValue()) == "T";
+
+  preferences.putString("username", newHamAlertUser);
+  preferences.putString("password", newHamAlertPass);
+  preferences.putString("callsign", newFilterCallsign);
+  preferences.putString("band", newFilterBand);
+  preferences.putBool("useREST", newUseRestAPI);
+
+  // Belt-and-suspenders: ensure portal components are stopped before destruct.
+  (void)wm.stopConfigPortal();
+  (void)wm.stopWebPortal();
+  }
+
+  // Apply captured settings.
+  hamAlertUser = newHamAlertUser;
+  hamAlertPass = newHamAlertPass;
+  filterCallsign = newFilterCallsign;
+  filterBand = newFilterBand;
+  useRestAPI = newUseRestAPI;
   
-  preferences.putString("username", hamAlertUser);
-  preferences.putString("password", hamAlertPass);
-  preferences.putString("callsign", filterCallsign);
-  preferences.putString("band", filterBand);
-  preferences.putBool("useREST", useRestAPI);
+  Serial.println("\n=== WiFi Connected ===");
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.localIP());
+  Serial.print("WiFi MAC: ");
+  Serial.println(WiFi.macAddress());
+  Serial.print("Mode: ");
+  Serial.println(useRestAPI ? "REST API" : "Telnet");
+  Serial.print("Display: ");
+  Serial.println(webModeActive ? "Web Server" : "TFT Screen");
   
-  tft.fillScreen(TFT_BLACK);
-  tft.setCursor(0, 0);
-  tft.println("WiFi Connected!");
-  tft.print("IP: ");
-  tft.println(WiFi.localIP());
-  tft.println("");
-  tft.print("Mode: ");
-  tft.println(useRestAPI ? "REST API" : "Telnet");
+  // Properly stop WiFiManager AP mode and clean up
+  Serial.println("Stopping AP mode...");
+  WiFi.mode(WIFI_STA); // Force Station mode only, stop AP
+  delay(500);
+  Serial.println("Waiting for port cleanup...");
   delay(2000);
   
-  // Initialize display
-  tft.fillScreen(TFT_BLACK);
-  drawHeader();
-  displayStatus("Ready to fetch alerts...");
+  if (hasScreen) {
+    tft.fillScreen(TFT_BLACK);
+    tft.setCursor(0, 0);
+    tft.println("WiFi Connected!");
+    tft.print("IP: ");
+    tft.println(WiFi.localIP());
+    tft.println("");
+    tft.print("Mode: ");
+    tft.println(useRestAPI ? "REST API" : "Telnet");
+    delay(2000);
+    
+    // Initialize display
+    tft.fillScreen(TFT_BLACK);
+    drawHeader();
+    displayStatus("Ready to fetch alerts...");
+  }
+
+  // Start web server in all modes (TFT + headless).
+  Serial.print("Starting web server on port ");
+  Serial.print(APP_HTTP_PORT);
+  Serial.println("...");
+  delay(500); // Extra delay before server start
+  setupWebServer();
+  Serial.println("Web server started!");
+  Serial.print("View alerts at: http://");
+  Serial.println(WiFi.localIP());
+  Serial.print("Server is ready and listening on port ");
+  Serial.println(APP_HTTP_PORT);
+
+  // mDNS for easier discovery (works on most home LANs): http://hamview.local/
+  if (MDNS.begin("hamview")) {
+    MDNS.addService("http", "tcp", APP_HTTP_PORT);
+    Serial.print("mDNS started: http://hamview.local:");
+    Serial.print(APP_HTTP_PORT);
+    Serial.println("/");
+  } else {
+    Serial.println("mDNS failed to start");
+  }
+  
+  // Trigger first fetch immediately
+  Serial.println("Performing initial data fetch...");
+  lastFetchTime = millis() - FETCH_INTERVAL; // Force immediate first fetch
 }
 
 void saveParamsCallback() {
@@ -148,6 +369,22 @@ void saveParamsCallback() {
 }
 
 void loop() {
+  static unsigned long lastStatusPrint = 0;
+  
+  // Print status every 30 seconds for debugging
+  if (millis() - lastStatusPrint > 30000) {
+    Serial.println("\n=== Status Update ===");
+    Serial.print("WiFi: ");
+    Serial.println(WiFi.status() == WL_CONNECTED ? "Connected" : "Disconnected");
+    Serial.print("IP: ");
+    Serial.println(WiFi.localIP());
+    Serial.print("Spots: ");
+    Serial.println(spotCount);
+    Serial.print("Free Heap: ");
+    Serial.println(ESP.getFreeHeap());
+    lastStatusPrint = millis();
+  }
+  
   if (useRestAPI) {
     // REST API mode - fetch periodically
     if (millis() - lastFetchTime > FETCH_INTERVAL) {
@@ -168,9 +405,23 @@ void loop() {
   
   // Check for WiFi disconnection
   if (WiFi.status() != WL_CONNECTED) {
-    displayStatus("WiFi disconnected! Reconnecting...");
-    delay(5000);
-    ESP.restart();
+    displayStatus("WiFi disconnected - retrying...");
+
+    const unsigned long now = millis();
+    if (g_firstDisconnectMs == 0) g_firstDisconnectMs = now;
+
+    if (now - g_lastReconnectAttemptMs >= WIFI_RECONNECT_MIN_INTERVAL_MS) {
+      g_lastReconnectAttemptMs = now;
+      Serial.println("[WiFi] reconnect()");
+      WiFi.reconnect();
+    }
+
+    // Last resort: if we have been offline for a long time, reboot.
+    if (now - g_firstDisconnectMs > WIFI_RESTART_AFTER_MS) {
+      Serial.println("[WiFi] offline too long, restarting");
+      delay(250);
+      ESP.restart();
+    }
   }
   
   delay(100);
@@ -184,25 +435,39 @@ void fetchAlertsREST() {
   
   HTTPClient http;
   
-  // Build URL for HAM Alert API
-  // Note: HAM Alert may require authentication or specific API endpoints
-  // Check https://hamalert.org/api.php for documentation
+  // NOTE: HamAlert's legacy /api.php now returns HTTP 404.
+  // We keep this path for compatibility, but automatically fall back to Telnet.
   String url = "https://hamalert.org/api.php";
-  
+  bool hasQuery = false;
+
   // Add authentication if available
   if (hamAlertUser.length() > 0) {
-    url += "?user=" + hamAlertUser + "&pass=" + hamAlertPass;
+    url += "?user=" + urlEncode(hamAlertUser) + "&pass=" + urlEncode(hamAlertPass);
+    hasQuery = true;
   }
-  
+
   // Add filters
   if (filterCallsign.length() > 0) {
-    url += "&callsign=" + filterCallsign;
+    url += (hasQuery ? "&" : "?");
+    url += "callsign=" + urlEncode(filterCallsign);
+    hasQuery = true;
   }
   if (filterBand.length() > 0) {
-    url += "&band=" + filterBand;
+    url += (hasQuery ? "&" : "?");
+    url += "band=" + urlEncode(filterBand);
+    hasQuery = true;
   }
   
-  Serial.println("Fetching from: " + url);
+  // Avoid logging credentials.
+  String logUrl = url;
+  int passPos = logUrl.indexOf("pass=");
+  if (passPos >= 0) {
+    int valueStart = passPos + 5;
+    int valueEnd = logUrl.indexOf('&', valueStart);
+    if (valueEnd < 0) valueEnd = logUrl.length();
+    logUrl = logUrl.substring(0, valueStart) + "***" + logUrl.substring(valueEnd);
+  }
+  Serial.println("Fetching from: " + logUrl);
   
   http.begin(url);
   http.addHeader("Accept", "application/json");
@@ -220,6 +485,19 @@ void fetchAlertsREST() {
     } else {
       Serial.printf("HTTP Error: %d\n", httpCode);
       displayStatus("HTTP Error: " + String(httpCode));
+
+      // Auto-fallback: HamAlert's legacy /api.php endpoint is gone (404).
+      // Rather than spamming errors forever, switch to the Telnet interface.
+      if (httpCode == 404 || httpCode == 403 || httpCode == 401) {
+        Serial.println("[HamAlert] REST endpoint unavailable; switching to Telnet");
+        useRestAPI = false;
+        preferences.putBool("useREST", false);
+        http.end();
+        if (!client.connected()) {
+          connectToHamAlert();
+        }
+        return;
+      }
     }
   } else {
     Serial.printf("Connection failed: %s\n", http.errorToString(httpCode).c_str());
@@ -298,10 +576,12 @@ void connectToHamAlert() {
     // CRITICAL: Switch to JSON mode for easier parsing
     // Standard cluster text is hard to parse; JSON is clean.
     client.print("set/json\r\n");
-    
-    tft.fillScreen(TFT_BLACK);
-    drawHeader();
-    displayStatus("Connected to telnet");
+
+    if (hasScreen) {
+      tft.fillScreen(TFT_BLACK);
+      drawHeader();
+      displayStatus("Connected to telnet");
+    }
   } else {
     Serial.println("Connection failed");
     displayStatus("Connection Failed. Retrying...");
@@ -310,6 +590,8 @@ void connectToHamAlert() {
 }
 
 void drawHeader() {
+  if (!hasScreen) return;  // Skip if no screen
+  
   tft.fillRect(0, 0, SCREEN_WIDTH, 35, TFT_NAVY);
   tft.setTextColor(TFT_YELLOW, TFT_NAVY);
   tft.setTextSize(2);
@@ -331,13 +613,16 @@ void drawHeader() {
 }
 
 void displayStatus(String message) {
+  Serial.println(message);
+  
+  if (!hasScreen) return;  // Skip if no screen
+  
   // Status bar at bottom
   tft.fillRect(0, SCREEN_HEIGHT - 25, SCREEN_WIDTH, 25, TFT_DARKGREY);
   tft.setTextColor(TFT_WHITE, TFT_DARKGREY);
   tft.setTextSize(1);
   tft.setCursor(5, SCREEN_HEIGHT - 18);
   tft.print(message);
-  Serial.println(message);
 }
 
 // Process telnet line
@@ -357,29 +642,30 @@ void processLineTelnet(String line) {
     return;
   }
 
-  // Add new spot to the beginning of array
-  if (spotCount < MAX_SPOTS) {
-    // Shift existing spots down
-    for (int i = spotCount; i > 0; i--) {
-      spots[i] = spots[i-1];
-    }
-    spotCount++;
-  } else {
-    // Array full, shift everything
-    for (int i = MAX_SPOTS - 1; i > 0; i--) {
-      spots[i] = spots[i-1];
-    }
+  // Insert newest spot at the front (index 0).
+  const int lastIndex = (spotCount < MAX_SPOTS) ? spotCount : (MAX_SPOTS - 1);
+  for (int i = lastIndex; i > 0; i--) {
+    spots[i] = spots[i - 1];
   }
-  
-  // Add new spot at position 0
+  if (spotCount < MAX_SPOTS) spotCount++;
+
   JsonObject spot = doc.as<JsonObject>();
-  addSpot(spot);
+  spots[0].callsign = spot["callsign"] | spot["dx"] | "";
+  spots[0].frequency = spot["frequency"] | spot["freq"] | "";
+  spots[0].mode = spot["mode"] | "";
+  spots[0].spotter = spot["spotter"] | spot["de"] | "";
+  spots[0].time = spot["time"] | "";
+  spots[0].dxcc = spot["dxcc"] | spot["country"] | "";
+  spots[0].comment = spot["comment"] | spot["comments"] | "";
+  spots[0].isNew = true;
   
   // Refresh display
   displayAllSpots();
 }
 
 void displayAllSpots() {
+  if (!hasScreen) return;  // Skip if no screen
+  
   // Clear display area (below header, above status)
   tft.fillRect(0, 35, SCREEN_WIDTH, SCREEN_HEIGHT - 60, TFT_BLACK);
   
@@ -402,6 +688,8 @@ void displayAllSpots() {
 }
 
 void displaySpotLine(int index, int yPos) {
+  if (!hasScreen) return;  // Skip if no screen
+  
   Spot &spot = spots[index];
   
   // Alternate row colors for better readability
@@ -442,4 +730,186 @@ void displaySpotLine(int index, int yPos) {
   
   // Mark as not new after first display
   spots[index].isNew = false;
+}
+
+// Detect if TFT screen is connected and working
+bool detectScreen() {
+  // For now, assume no screen is connected to avoid crashes
+  // The TFT_eSPI library will crash if hardware isn't properly connected
+  // To enable screen support, you need to:
+  // 1. Configure TFT_eSPI User_Setup.h with correct pins
+  // 2. Connect the TFT display hardware
+  // 3. Change this return value to true or add proper detection logic
+  
+  Serial.println("TFT screen detection disabled - using web mode");
+  return false;
+  
+  // Uncomment below if you have a TFT screen properly configured:
+  /*
+  bool screenWorking = false;
+  
+  tft.init();
+  tft.setRotation(1); // Landscape
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.setTextSize(2);
+  
+  screenWorking = true;
+  return screenWorking;
+  */
+}
+
+// Setup the web server for headless mode
+void setupWebServer() {
+  Serial.println("Configuring web server routes...");
+  
+  // Main page - shows current alerts
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
+    Serial.println("Serving main page");
+    request->send(200, "text/html", generateWebPage());
+  });
+  
+  // API endpoint for JSON data (for auto-refresh)
+  server.on("/api/spots", HTTP_GET, [](AsyncWebServerRequest *request){
+    String json = "[";
+    for (int i = 0; i < spotCount; i++) {
+      if (i > 0) json += ",";
+      json += "{";
+      json += "\"callsign\":\"" + spots[i].callsign + "\",";
+      json += "\"frequency\":\"" + spots[i].frequency + "\",";
+      json += "\"mode\":\"" + spots[i].mode + "\",";
+      json += "\"spotter\":\"" + spots[i].spotter + "\",";
+      json += "\"time\":\"" + spots[i].time + "\",";
+      json += "\"dxcc\":\"" + spots[i].dxcc + "\",";
+      json += "\"comment\":\"" + spots[i].comment + "\",";
+      json += "\"isNew\":" + String(spots[i].isNew ? "true" : "false");
+      json += "}";
+    }
+    json += "]";
+    request->send(200, "application/json", json);
+  });
+  
+  // Status endpoint
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
+    String json = "{";
+    json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+    json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
+    json += "\"spotCount\":" + String(spotCount) + ",";
+    json += "\"mode\":\"" + String(useRestAPI ? "REST" : "Telnet") + "\",";
+    json += "\"filterCallsign\":\"" + filterCallsign + "\",";
+    json += "\"filterBand\":\"" + filterBand + "\"";
+    json += "}";
+    request->send(200, "application/json", json);
+  });
+  
+  // Add a simple test endpoint
+  server.on("/test", HTTP_GET, [](AsyncWebServerRequest *request){
+    request->send(200, "text/plain", "Server is working! Spots: " + String(spotCount));
+  });
+  
+  Serial.print("Starting AsyncWebServer on port ");
+  Serial.print(APP_HTTP_PORT);
+  Serial.println("...");
+  
+  // Verify WiFi is in STA mode before starting server
+  if (WiFi.getMode() != WIFI_STA) {
+    Serial.println("WARNING: WiFi not in STA mode, forcing...");
+    WiFi.mode(WIFI_STA);
+    delay(1000);
+  }
+  
+  server.begin();
+  Serial.println("AsyncWebServer started successfully!");
+  Serial.print("Access web interface at: http://");
+  Serial.println(WiFi.localIP());
+}
+
+// Generate HTML page for web display
+String generateWebPage() {
+  String html = "<!DOCTYPE html><html><head>";
+  html += "<meta charset='UTF-8'>";
+  html += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
+  html += "<title>HAM Alert Viewer</title>";
+  html += "<style>";
+  html += "body { font-family: 'Courier New', monospace; background: #000; color: #0f0; margin: 0; padding: 20px; }";
+  html += "h1 { color: #0ff; text-align: center; border-bottom: 2px solid #0ff; padding-bottom: 10px; }";
+  html += ".status { background: #112; padding: 10px; margin-bottom: 20px; border-radius: 5px; }";
+  html += ".status-item { display: inline-block; margin-right: 20px; }";
+  html += ".status-label { color: #888; }";
+  html += ".status-value { color: #0f0; font-weight: bold; }";
+  html += "table { width: 100%; border-collapse: collapse; background: #001; }";
+  html += "th { background: #004; color: #ff0; padding: 12px; text-align: left; border-bottom: 2px solid #0ff; }";
+  html += "tr:nth-child(even) { background: #002; }";
+  html += "tr:hover { background: #114; }";
+  html += "td { padding: 10px; border-bottom: 1px solid #222; }";
+  html += ".new-spot { color: #0ff; font-weight: bold; }";
+  html += ".old-spot { color: #0f0; }";
+  html += ".no-data { text-align: center; padding: 40px; color: #888; font-style: italic; }";
+  html += ".footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }";
+  html += "@media (max-width: 768px) { ";
+  html += "  table { font-size: 12px; }";
+  html += "  td, th { padding: 6px; }";
+  html += "}";
+  html += "</style>";
+  html += "<script>";
+  html += "function refreshData() {";
+  html += "  fetch('/api/spots').then(r => r.json()).then(data => {";
+  html += "    let tbody = document.getElementById('spots-body');";
+  html += "    tbody.innerHTML = '';";
+  html += "    if (data.length === 0) {";
+  html += "      tbody.innerHTML = '<tr><td colspan=\"7\" class=\"no-data\">No spots available yet...</td></tr>';";
+  html += "    } else {";
+  html += "      data.forEach(spot => {";
+  html += "        let row = tbody.insertRow();";
+  html += "        row.className = spot.isNew ? 'new-spot' : 'old-spot';";
+  html += "        row.innerHTML = `<td>${spot.callsign}</td><td>${spot.frequency}</td><td>${spot.mode}</td><td>${spot.spotter}</td><td>${spot.time}</td><td>${spot.dxcc}</td><td>${spot.comment}</td>`;";
+  html += "      });";
+  html += "    }";
+  html += "  });";
+  html += "  fetch('/api/status').then(r => r.json()).then(status => {";
+  html += "    document.getElementById('spot-count').textContent = status.spotCount;";
+  html += "    document.getElementById('ip-address').textContent = status.ip;";
+  html += "    document.getElementById('mode').textContent = status.mode;";
+  html += "  });";
+  html += "}";
+  html += "setInterval(refreshData, 5000);";
+  html += "window.onload = refreshData;";
+  html += "</script>";
+  html += "</head><body>";
+  html += "<h1>📻 HAM Alert Viewer</h1>";
+  html += "<div class='status'>";
+  html += "<div class='status-item'><span class='status-label'>IP:</span> <span class='status-value' id='ip-address'>" + WiFi.localIP().toString() + "</span></div>";
+  html += "<div class='status-item'><span class='status-label'>Mode:</span> <span class='status-value' id='mode'>" + String(useRestAPI ? "REST" : "Telnet") + "</span></div>";
+  html += "<div class='status-item'><span class='status-label'>Spots:</span> <span class='status-value' id='spot-count'>" + String(spotCount) + "</span></div>";
+  html += "<div class='status-item'><span class='status-label'>Filter:</span> <span class='status-value'>" + (filterCallsign.length() > 0 ? filterCallsign : "None");
+  if (filterBand.length() > 0) html += " / " + filterBand;
+  html += "</span></div>";
+  html += "</div>";
+  html += "<table><thead><tr>";
+  html += "<th>Callsign</th><th>Frequency</th><th>Mode</th><th>Spotter</th><th>Time</th><th>DXCC</th><th>Comment</th>";
+  html += "</tr></thead><tbody id='spots-body'>";
+  
+  if (spotCount == 0) {
+    html += "<tr><td colspan='7' class='no-data'>No spots available yet...</td></tr>";
+  } else {
+    for (int i = 0; i < spotCount; i++) {
+      String rowClass = spots[i].isNew ? "new-spot" : "old-spot";
+      html += "<tr class='" + rowClass + "'>";
+      html += "<td>" + spots[i].callsign + "</td>";
+      html += "<td>" + spots[i].frequency + "</td>";
+      html += "<td>" + spots[i].mode + "</td>";
+      html += "<td>" + spots[i].spotter + "</td>";
+      html += "<td>" + spots[i].time + "</td>";
+      html += "<td>" + spots[i].dxcc + "</td>";
+      html += "<td>" + spots[i].comment + "</td>";
+      html += "</tr>";
+    }
+  }
+  
+  html += "</tbody></table>";
+  html += "<div class='footer'>Auto-refreshes every 5 seconds | Last update: <span id='update-time'></span></div>";
+  html += "<script>document.getElementById('update-time').textContent = new Date().toLocaleTimeString();</script>";
+  html += "</body></html>";
+  
+  return html;
 }

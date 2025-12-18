@@ -1,199 +1,118 @@
-# HamView - HAM Alert Viewer for ESP32-S3
+# HamView (hamview)
 
-Monitor Ham Alert notifications with ESP32 and TFT Screen. Display real-time HAM radio alerts from hamalert.org on a 480x320 TFT display.
+HamView runs on an ESP32-S3 and shows HamAlert DX spots.
 
-## Hardware Requirements
+- Default mode is **headless/web UI** (no TFT required).
+- Optional TFT support via **TFT_eSPI** (currently disabled by default in code to avoid crashes when no screen is connected).
 
-- **Freenove ESP32-S3 Tiny**
-- **480x320 TFT SPI Display** (compatible with TFT_eSPI library)
+## What You Get
 
-## Required Libraries
+- Captive-portal provisioning via WiFiManager
+- Web UI showing spots + JSON endpoints for auto-refresh
+- HamAlert ingestion via:
+  - **REST** (legacy endpoint now returns 404 on hamalert.org)
+  - **Telnet** (recommended; firmware auto-falls back to Telnet when REST fails)
 
-Libraries are automatically managed by PlatformIO via `platformio.ini`:
+## Networking (Important)
 
-1. **TFT_eSPI** (bodmer/TFT_eSPI@^2.5.0) - Display driver
-2. **WiFiManager** (tzapu/WiFiManager@^2.0.17) - Easy WiFi configuration
-3. **ArduinoJson** (bblanchon/ArduinoJson@^7.0.0) - JSON parsing
-4. **HTTPClient** - Built-in with ESP32
-5. **Preferences** - Built-in with ESP32
+Provisioning portal:
+- SSID: **HamAlert-Setup**
+- Portal IP: **http://172.16.27.1/**
 
-## TFT_eSPI Configuration
+Web UI:
+- App HTTP port: **8080**
+- URL: **http://<device-ip>:8080/**
+- mDNS (if supported by your network): **http://hamview.local:8080/**
 
-Configure your display directly in `platformio.ini` using build flags. This is much easier than editing library files!
+Example (from a real setup):
+- `http://172.16.4.26:8080/`
+- `http://172.16.4.26:8080/test`
 
-Uncomment and adjust the `build_flags` section in `platformio.ini`:
+Why port 8080? WiFiManager runs a config portal on port 80 and on ESP32 the port can remain busy long enough that AsyncTCP fails to bind (`begin(): bind error: -8`). Running the app on 8080 avoids that conflict.
 
-```ini
-build_flags = 
-    ${env.build_flags}
-    -DUSER_SETUP_LOADED=1
-    -DILI9488_DRIVER=1        ; or ILI9341, ST7796, etc.
-    -DTFT_WIDTH=480
-    -DTFT_HEIGHT=320
-    -DTFT_MISO=12             ; Adjust to your wiring
-    -DTFT_MOSI=11
-    -DTFT_SCLK=10
-    -DTFT_CS=9
-    -DTFT_DC=8
-    -DTFT_RST=7
-    -DLOAD_GLCD=1
-    -DLOAD_FONT2=1
-    -DLOAD_FONT4=1
-    -DLOAD_FONT6=1
-    -DLOAD_FONT7=1
-    -DLOAD_FONT8=1
-    -DSMOOTH_FONT=1
-    -DSPI_FREQUENCY=27000000
-```
+HamAlert Telnet:
+- Host: `hamalert.org`
+- Port: `7300`
 
-## Setup Instructions
+## Quick Start
 
-### 1. First Time Setup
+Prereqs:
+- VS Code + PlatformIO
+- ESP32-S3 board (this repo targets `esp32-s3-devkitc1-n8r8`)
 
-**macOS Users**: The upload port is set to auto-detect. If you have multiple USB devices, you may need to specify the port manually in `platformio.ini`.
+Build + upload:
+- `pio run -t upload`
 
-1. Build and upload: `pio run --target upload`
-2. The device will create a WiFi access point named **"HamAlert-Setup"**
-3. Connect to this AP from your phone/computer
-4. A captive portal should automatically open (if not, navigate to 192.168.4.1)
+First-time provisioning:
+1. Connect your phone/laptop to **HamAlert-Setup**
+2. Open **http://172.16.27.1/** if the captive portal doesn’t pop
+3. Enter WiFi + HamAlert settings and Save
 
-### 2. Configuration
+After it joins your WiFi:
+- Open **http://<device-ip>:8080/**
+- Or try **http://hamview.local:8080/**
 
-In the configuration portal, enter:
+Quick verification:
+- `curl http://<device-ip>:8080/test`
+- `nmap <device-ip> -p 8080`
 
-- **WiFi SSID**: Your home WiFi network name
-- **WiFi Password**: Your WiFi password
-- **HAM Alert Username**: Your hamalert.org username (if using telnet)
-- **HAM Alert Password**: Your hamalert.org password (if using telnet)
-- **Filter Callsign** (optional): Filter for specific callsign
-- **Filter Band** (optional): Filter by band (e.g., "20m", "40m")
-- **Use REST API**: Keep checked (recommended) for easier setup
+## Configuration Fields
 
-### 3. HAM Alert API
+Set in the WiFiManager portal:
+- WiFi SSID / password
+- HamAlert username / password (needed for Telnet)
+- Optional filters: callsign, band
+- “Use REST API” checkbox
 
-Two modes are supported:
+Notes:
+- HamAlert REST’s legacy `https://hamalert.org/api.php` currently returns **HTTP 404**; firmware will automatically switch to Telnet after seeing 404/403/401.
 
-#### REST API Mode (Recommended)
-- Fetches alerts every 30 seconds via HTTPS
-- Simpler setup, no persistent connection
-- May require API key from hamalert.org
+## Development
 
-#### Telnet Mode
-- Real-time streaming via persistent telnet connection
-- Requires valid hamalert.org credentials
-- Port 7300
+Common commands:
+- Build: `pio run`
+- Upload: `pio run -t upload`
+- Serial monitor: `pio device monitor -b 115200`
 
-**Note**: Check https://hamalert.org/api.php for current API documentation and requirements.
+Board/settings live in [platformio.ini](platformio.ini).
 
-## Features
+## TFT Display (Optional)
 
-- **Auto WiFi Configuration**: Easy setup via captive portal
-- **Persistent Storage**: Credentials saved to ESP32 flash memory
-- **Dual Mode Support**: REST API or Telnet connection
-- **Filtering**: Filter by callsign or band
-- **Color-Coded Display**: 
-  - Cyan = New spots
-  - Green = Displayed spots
-  - Alternating row backgrounds for readability
-- **Status Indicators**:
-  - Green circle = WiFi connected
-  - Red circle = WiFi disconnected
-- **Automatic Reconnection**: Restarts on WiFi failure
+TFT is intentionally disabled by default to keep “no screen attached” boards stable.
 
-## Display Layout
+If you want to enable TFT mode:
+1. Configure TFT_eSPI pins/driver via build flags in [platformio.ini](platformio.ini)
+2. Update the screen detection logic in [src/main.cpp](src/main.cpp)
 
-```
-┌─────────────────────────────────────────────┐
-│ Callsign | Freq    | Mode | Spotter     [●] │ ← Header (Navy)
-├─────────────────────────────────────────────┤
-│ W1AW     | 14.074  | FT8  | K2ABC           │
-│ KH6/N0RE | 7.200   | SSB  | JA1XYZ          │
-│ VP8/G4...| 21.050  | CW   | DL1ABC          │
-│ ...                                         │
-├─────────────────────────────────────────────┤
-│ Status: Updated: 25 spots                   │ ← Status bar
-└─────────────────────────────────────────────┘
-```
+Wiring reference: [WIRING.txt](WIRING.txt)
 
 ## Troubleshooting
 
-### Display Not Working
-- Check TFT_eSPI build flags in `platformio.ini`
-- Verify SPI pin connections match your configuration
-- Test with a simple display test first
+### Web UI won’t load
 
-### WiFi Connection Issues
-- Hold down for 10 seconds to reset WiFi settings (add button in hardware)
-- Or uncomment `wm.resetSettings();` in code temporarily
+1. Confirm you’re using the right port:
+   - `http://<device-ip>:8080/`
+2. Verify the device is the device you think it is:
+   - Compare printed **WiFi MAC** in serial logs with what your router shows.
+   - Beware: `nmap` may show a different MAC if you scanned the wrong IP.
+3. Check the test endpoint:
+   - `curl http://<device-ip>:8080/test`
 
-### No Spots Showing
-- Verify internet connectivity
-- Check HAM Alert credentials are correct
-- Try REST API mode if telnet isn't working
-- Monitor Serial output (115200 baud) for error messages
+### Port 80 shows “closed” in nmap
 
-### JSON Parse Errors
-- HAM Alert API format may have changed
-- Check Serial monitor for actual JSON response
-- Adjust parsing in `addSpot()` function to match API
+Expected: the app runs on **8080**.
 
-## Customization
+### Need to re-provision WiFi
 
-### Change Fetch Interval
-```cpp
-const unsigned long FETCH_INTERVAL = 30000; // milliseconds
-```
+Hold the BOOT button (GPIO0) during boot to reset WiFiManager settings.
 
-### Change Display Colors
-```cpp
-// In displaySpotLine()
-uint16_t textColor = spot.isNew ? TFT_CYAN : TFT_GREEN;
-```
+## Documentation
 
-### Increase Spot History
-```cpp
-#define MAX_SPOTS 50  // Increase to store more spots
-```
+- Setup guide: [QUICKSTART.md](QUICKSTART.md)
+- Project overview: [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md)
+- More docs: [docs/README.md](docs/README.md)
 
-## Pin Connections (Example)
+## Releases
 
-| ESP32-S3 | TFT Display |
-|----------|-------------|
-| GPIO 11  | MOSI        |
-| GPIO 12  | MISO        |
-| GPIO 10  | SCLK        |
-| GPIO 9   | CS          |
-| GPIO 8   | DC          |
-| GPIO 7   | RST         |
-| 3.3V     | VCC         |
-| GND      | GND         |
-| GPIO ?   | LED (PWM)   |
-
-**Note**: Adjust pins based on your specific ESP32-S3 board and display module.
-
-## Future Enhancements
-
-- Touch screen support for scrolling
-- Multiple pages/views
-- Sound alerts for specific callsigns
-- MQTT integration
-- Web dashboard
-- SD card logging
-
-## License
-
-This project is open source. Use and modify as needed.
-
-## Credits
-
-- WiFiManager by tzapu
-- TFT_eSPI by Bodmer
-- ArduinoJson by Benoit Blanchon
-- HAM Alert by VE3NEA
-
-## Support
-
-For issues with:
-- **HAM Alert API**: Visit https://hamalert.org
-- **Display issues**: Check TFT_eSPI GitHub
-- **WiFi issues**: Check WiFiManager documentation
+This repo is still moving fast. For a running list of user-visible changes, see:
+- [CHANGELOG.md](CHANGELOG.md)

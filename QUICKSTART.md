@@ -99,7 +99,7 @@ pio run -t upload  # Upload
 3. On your phone/computer:
    - Connect to WiFi network "HamAlert-Setup"
    - A configuration page should automatically open
-   - If not, open browser to: http://192.168.4.1
+   - If not, open browser to: http://172.16.27.1
 
 4. Enter your information:
    - **WiFi SSID**: Your home WiFi name
@@ -120,7 +120,9 @@ pio run -t upload  # Upload
 - **Red circle** top-right = WiFi disconnected
 - New spots appear in **cyan color**
 - Older spots appear in **green color**
-- Updates every 30 seconds (REST API mode)
+- Web UI is available at: `http://<device-ip>:8080/` (or `http://hamview.local:8080/`)
+- Updates every 30 seconds in REST mode (legacy endpoint may fail)
+- If REST fails (404/403/401), firmware switches to Telnet automatically
 
 ### Troubleshooting
 
@@ -145,8 +147,8 @@ pio run -t upload  # Upload
 #### No spots appearing
 - Check Serial Monitor (Tools > Serial Monitor, set to 115200 baud)
 - Verify internet connectivity
-- HAM Alert API may require authentication or have rate limits
-- Try switching between REST API and telnet mode
+- HamAlert REST legacy endpoint currently returns 404 on hamalert.org; Telnet is recommended
+- Try switching between REST API and Telnet mode (or let auto-fallback happen)
 
 #### JSON parse errors
 - Check Serial Monitor for actual API response

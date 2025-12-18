@@ -2,11 +2,12 @@
 
 ## 📻 What This Project Does
 
-Displays real-time HAM radio DX spots from hamalert.org on a 480x320 TFT display connected to an ESP32-S3 microcontroller. Perfect for monitoring band activity at a glance!
+Displays HamAlert DX spots on an ESP32-S3. Supports headless/web UI (default) and optional TFT mode.
 
 ## 🎯 Key Features
 
 ✅ **Easy WiFi Setup** - Captive portal configuration (no hard-coding!)
+✅ **Web UI** - View spots in a browser (default port 8080)
 ✅ **Dual Mode Support** - REST API or Telnet connection to HAM Alert
 ✅ **Smart Filtering** - Filter by callsign or band
 ✅ **Persistent Storage** - Saves your settings to flash memory
@@ -83,7 +84,7 @@ pio run --target upload
 1. Connect to WiFi: **"HamAlert-Setup"**
 2. Enter your WiFi credentials and HAM Alert settings
 3. Click **Save & Connect**
-4. Done! Spots will start appearing
+4. Open the web UI: `http://<device-ip>:8080/` (or `http://hamview.local:8080/`)
 
 ## 📊 Display Layout
 
@@ -152,10 +153,8 @@ GND      ────────> GND
 ## 🔄 Operation Modes
 
 ### REST API Mode (Recommended)
-- Fetches spots every 30 seconds via HTTPS
-- No persistent connection required
-- Easier setup, more reliable
-- May require HAM Alert API key
+- Included for compatibility, but the legacy endpoint has been observed returning HTTP 404.
+- Firmware will auto-fallback to Telnet on 404/403/401.
 
 ### Telnet Mode
 - Real-time spot streaming
@@ -184,9 +183,7 @@ Increase spot storage:
 
 ## 📝 API Information
 
-HAM Alert API documentation: https://hamalert.org/api.php
-
-Note: API endpoints and authentication requirements may change. Check the HAM Alert website for current information.
+HamAlert endpoints and requirements may change; firmware is designed to keep working by falling back to Telnet when REST is unavailable.
 
 ## 🔐 Security Notes
 

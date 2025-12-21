@@ -27,6 +27,8 @@ HamView includes REST support, but the historical endpoint:
 
 has been observed returning **HTTP 404**.
 
+Note: the configuration portal includes a "Use REST API (legacy)" checkbox (unchecked by default). Telnet is the reliable path.
+
 ### Auto fallback
 
 If HamView receives HTTP 404/403/401 from REST, it automatically:

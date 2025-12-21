@@ -29,35 +29,41 @@ If you don't have it installed:
 3. Select the `hamview` folder
 4. PlatformIO will automatically detect the project
 
-#### 3. Configure Your Display
+#### 3. Verify platformio.ini Configuration
 
-**CRITICAL STEP - Don't skip this!**
+**Important**: Ensure your `platformio.ini` includes the required framework line:
+
+```ini
+[env:freenove_esp32_s3_wroom]
+platform = espressif32
+board = freenove_esp32_s3_wroom
+framework = arduino  # Required!
+```
+
+This line is essential for ESP32 Arduino builds. Without it, you'll get build errors.
+
+#### 4. Configure Your Display (Optional for TFT mode)
+
+**Note**: HamView can run headless (web UI) with no screen. If a TFT is wired/configured, the firmware will attempt to initialize it at boot.
+
+Safe headless mode: hold the **BOOT** button (GPIO0) while powering on/resetting to skip TFT init.
+
+If you want to enable TFT mode:
 
 1. Open `platformio.ini`
-2. Find the commented `build_flags` section
-3. Uncomment it and adjust the pin numbers to match your wiring:
+2. Review the `build_flags` section and adjust the driver/pins to match your wiring/display:
 
 ```ini
 build_flags = 
-    ${env.build_flags}
-    -DUSER_SETUP_LOADED=1
-    -DILI9488_DRIVER=1        ; Change if your display uses different driver
-    -DTFT_WIDTH=480
-    -DTFT_HEIGHT=320
-    -DTFT_MISO=12             ; Change to your actual pin numbers
-    -DTFT_MOSI=11
-    -DTFT_SCLK=10
-    -DTFT_CS=9
-    -DTFT_DC=8
-    -DTFT_RST=7
-    -DLOAD_GLCD=1
-    -DLOAD_FONT2=1
-    -DLOAD_FONT4=1
-    -DLOAD_FONT6=1
-    -DLOAD_FONT7=1
-    -DLOAD_FONT8=1
-    -DSMOOTH_FONT=1
-    -DSPI_FREQUENCY=27000000
+   -DUSER_SETUP_LOADED=1
+   -DILI9488_DRIVER=1        ; Change if your display uses a different driver
+   -DTFT_MISO=13
+   -DTFT_MOSI=11
+   -DTFT_SCLK=12
+   -DTFT_CS=10
+   -DTFT_DC=9
+   -DTFT_RST=8
+   -DSPI_FREQUENCY=16000000
 ```
 
 4. **macOS Users**: The upload port is set to auto-detect (`/dev/cu.usbserial-*`). If needed, you can specify a specific port:
@@ -72,7 +78,7 @@ upload_port = COM3  ; Change COM3 to your actual port
 
 5. Save the file
 
-#### 4. Build and Upload
+#### 5. Build and Upload
 
 **Option A: Using VS Code UI**
 1. Connect your ESP32-S3 via USB-C
@@ -94,28 +100,27 @@ pio run -t upload  # Upload
 
 #### 6. First Time Setup
 
-1. After upload, the display should show "Initializing..."
-2. The ESP32 creates a WiFi access point: **"HamAlert-Setup"**
-3. On your phone/computer:
+1. After upload, the ESP32 creates a WiFi access point: **"HamAlert-Setup"**
+2. On your phone/computer:
    - Connect to WiFi network "HamAlert-Setup"
    - A configuration page should automatically open
    - If not, open browser to: http://172.16.27.1
 
-4. Enter your information:
+3. Enter your information:
    - **WiFi SSID**: Your home WiFi name
    - **WiFi Password**: Your WiFi password
    - **HAM Alert Username**: (optional) Your hamalert.org username
    - **HAM Alert Password**: (optional) Your hamalert.org password
    - **Filter Callsign**: (optional) e.g., "W1AW" to only show that station
    - **Filter Band**: (optional) e.g., "20m" to only show 20 meter band
-   - **Use REST API**: Keep checked (recommended)
+   - **Use REST API**: Legacy mode. If REST fails (404/403/401), firmware auto-falls back to Telnet.
 
-5. Click **Save & Connect**
-6. The ESP32 will restart and connect to your WiFi
+4. Click **Save & Connect**
+5. The ESP32 will restart and connect to your WiFi
 
 #### 7. Operation
 
-- The display shows HAM alerts in real-time
+- If a TFT is initialized, the display shows alerts in real-time
 - **Green circle** top-right = WiFi connected
 - **Red circle** top-right = WiFi disconnected
 - New spots appear in **cyan color**
@@ -125,6 +130,14 @@ pio run -t upload  # Upload
 - If REST fails (404/403/401), firmware switches to Telnet automatically
 
 ### Troubleshooting
+
+#### Build fails with "TypeError: argument of type 'NoneType' is not iterable"
+- **Solution**: Add `framework = arduino` to your platformio.ini file (see Step 3 above)
+- This is required for ESP32 Arduino projects
+
+#### Compilation errors about JSON syntax
+- **Solution**: Ensure main.cpp starts with `#include` statements, not JSON
+- Remove any JSON configuration that may have been accidentally pasted
 
 #### Display is blank/white
 - **Check wiring** - verify all connections
@@ -161,11 +174,11 @@ pio run -t upload  # Upload
 ESP32-S3          TFT Display
 --------          -----------
 GPIO 11  -------> MOSI (SDI)
-GPIO 12  <------- MISO (SDO)
-GPIO 10  -------> SCLK (SCK)
-GPIO 9   -------> CS
-GPIO 8   -------> DC
-GPIO 7   -------> RST (or connect to EN)
+GPIO 13  <------- MISO (SDO)
+GPIO 12  -------> SCLK (SCK)
+GPIO 10  -------> CS
+GPIO 9   -------> DC
+GPIO 8   -------> RST
 3.3V     -------> VCC
 GND      -------> GND
 (optional)
@@ -191,12 +204,8 @@ GPIO 6   -------> LED (backlight)
 ### Reset WiFi Settings
 
 If you need to reconfigure WiFi:
-1. In `main.cpp`, temporarily uncomment this line in `setup()`:
-   ```cpp
-   wm.resetSettings();
-   ```
-2. Upload: `pio run -t upload`
-3. The device will start in AP mode again
-4. After configuring, comment the line back out and re-upload
+1. Hold the **BOOT** button (GPIO0) while powering on/resetting the ESP32.
+2. Keep holding for ~1 second until you see reset messages on serial (optional).
+3. Reconnect to **HamAlert-Setup** and re-enter settings.
 
 Happy DXing! 📻

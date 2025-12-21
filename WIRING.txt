@@ -8,15 +8,15 @@
 │   Tiny          │                        │  (ILI9488/etc)   │
 └─────────────────┘                        └──────────────────┘
 
-SPI CONNECTIONS:
-────────────────
+SPI CONNECTIONS (Recommended for this project):
+──────────────────────────────────────────────
 
 GPIO 11 (MOSI) ──────────────────────────> SDI/MOSI
-GPIO 12 (MISO) <────────────────────────── SDO/MISO  
-GPIO 10 (SCLK) ──────────────────────────> SCK/CLK
-GPIO 9  (CS)   ──────────────────────────> CS
-GPIO 8  (DC)   ──────────────────────────> DC/RS
-GPIO 7  (RST)  ──────────────────────────> RESET
+GPIO 13 (MISO) <────────────────────────── SDO/MISO  
+GPIO 12 (SCLK) ──────────────────────────> SCK/CLK
+GPIO 10 (CS)   ──────────────────────────> CS
+GPIO 9  (DC)   ──────────────────────────> DC/RS
+GPIO 8  (RST)  ──────────────────────────> RESET
 
 POWER CONNECTIONS:
 ──────────────────
@@ -30,6 +30,11 @@ OPTIONAL:
 GPIO 6 ──────────────────────────────────> LED (Backlight)
                                             Connect via resistor
                                             (typically 100-470Ω)
+
+NOTE: Many TFT modules will stay completely dark unless the LED/BL pin is powered.
+If you do NOT connect LED to anything, you may see a blank (unlit) screen even if
+SPI wiring is correct. Quick test: connect LED/BL to 3.3V (often works if the
+module has an onboard resistor), or drive it from a GPIO through a resistor.
 
 ═══════════════════════════════════════════════════════════════════════════
 
@@ -54,23 +59,17 @@ GPIO 6 ────────────────────────�
 
 ALTERNATIVE PIN CONFIGURATIONS:
 
-Configuration 1 (HSPI):
-───────────────────────
+Configuration 1 (Used in this project):
+──────────────────────────────────────
 MISO: GPIO 13
-MOSI: GPIO 11  
+MOSI: GPIO 11
 SCLK: GPIO 12
 CS:   GPIO 10
 DC:   GPIO 9
 RST:  GPIO 8
 
-Configuration 2 (VSPI - Used in example):
-─────────────────────────────────────────
-MISO: GPIO 12
-MOSI: GPIO 11
-SCLK: GPIO 10
-CS:   GPIO 9
-DC:   GPIO 8
-RST:  GPIO 7
+Note: These pins are also labeled with CAM_* functions on the Freenove pinout,
+but they work fine as regular GPIO/SPI as long as you are not using the camera.
 
 Configuration 3 (Custom):
 ─────────────────────────
@@ -129,9 +128,9 @@ BREADBOARD LAYOUT (Simple Test):
       [USB]                     ┌─────┐
    ┌─────────┐                 │█████│
    │ 3V3  GND│─────────────────│VCC G│
-   │  11   12│─────────────────│MOSI │
-   │  10    9│─────────────────│SCK C│
-   │   8    7│─────────────────│DC RS│
+   │  11   13│─────────────────│MOSI │
+   │  12   10│─────────────────│SCK C│
+   │   9    8│─────────────────│DC RS│
    │   6     │─────────────────│LED  │
    └─────────┘                 └─────┘
 

@@ -1,5 +1,26 @@
 # Troubleshooting
+## Build Errors
 
+### "TypeError: argument of type 'NoneType' is not iterable" during build
+
+**Cause**: Missing `framework = arduino` line in platformio.ini
+
+**Solution**: 
+1. Open `platformio.ini`
+2. Add `framework = arduino` under the `[env:...]` section:
+   ```ini
+   [env:freenove_esp32_s3_wroom]
+   platform = espressif32
+   board = freenove_esp32_s3_wroom
+   framework = arduino
+   ```
+3. Save and rebuild: `pio run`
+
+### Compilation fails with JSON syntax errors
+
+**Cause**: JSON configuration accidentally pasted into C++ source file
+
+**Solution**: Check that main.cpp starts with `#include` statements, not JSON. Remove any JSON configuration blocks.
 ## Web page doesn’t load
 
 1. Use the correct URL/port:
@@ -34,6 +55,9 @@ This indicates the server failed to bind to the requested port.
 ## Need to re-run the setup portal
 
 - Hold the BOOT button (GPIO0) during boot to clear WiFiManager settings.
+- BOOT-at-boot also skips TFT initialization (safe headless mode).
+
+If you’re troubleshooting the display itself, start with [docs/TFT.md](TFT.md).
 
 ## Serial logs
 

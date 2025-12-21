@@ -3,7 +3,7 @@
 HamView runs on an ESP32-S3 and shows HamAlert DX spots.
 
 - Default mode is **headless/web UI** (no TFT required).
-- Optional TFT support via **TFT_eSPI** (currently disabled by default in code to avoid crashes when no screen is connected).
+- Optional TFT support via **TFT_eSPI** (auto-initializes when wired/configured; BOOT-at-power-on forces safe headless mode).
 
 ## What You Get
 
@@ -38,7 +38,12 @@ HamAlert Telnet:
 
 Prereqs:
 - VS Code + PlatformIO
-- ESP32-S3 board (this repo targets `esp32-s3-devkitc1-n8r8`)
+- ESP32-S3 board (this repo targets `freenove_esp32_s3_wroom`)
+
+**Important**: Verify `platformio.ini` contains:
+```ini
+framework = arduino  # Required for ESP32 builds
+```
 
 Build + upload:
 - `pio run -t upload`
@@ -78,16 +83,35 @@ Board/settings live in [platformio.ini](platformio.ini).
 
 ## TFT Display (Optional)
 
-TFT is intentionally disabled by default to keep “no screen attached” boards stable.
+HamView will try to initialize the TFT at boot.
 
-If you want to enable TFT mode:
-1. Configure TFT_eSPI pins/driver via build flags in [platformio.ini](platformio.ini)
-2. Update the screen detection logic in [src/main.cpp](src/main.cpp)
+- **Safe mode / headless override**: hold the BOOT button (GPIO0) while powering on/resetting to skip TFT init. (This also triggers WiFiManager credential reset.)
+- If the screen is totally dark, it’s usually **backlight power** (see [WIRING.txt](WIRING.txt)).
+
+Configuration:
+1. Set TFT_eSPI driver + pins via build flags in [platformio.ini](platformio.ini)
+2. A PlatformIO pre-script patches a known ESP32-S3 TFT_eSPI SPI-port macro issue: [tools/patch_tft_espi.py](tools/patch_tft_espi.py)
 
 Wiring reference: [WIRING.txt](WIRING.txt)
 
 ## Troubleshooting
+### Build fails with "TypeError: argument of type 'NoneType' is not iterable"
 
+**Cause**: Missing `framework = arduino` in platformio.ini
+
+**Solution**: Add this line to your `[env:...]` section in platformio.ini:
+```ini
+[env:freenove_esp32_s3_wroom]
+platform = espressif32
+board = freenove_esp32_s3_wroom
+framework = arduino  # Add this line!
+```
+
+### Compilation errors about JSON
+
+**Cause**: JSON configuration accidentally in main.cpp source file
+
+**Solution**: Ensure main.cpp starts with C++ includes, not JSON. Remove any `c_cpp_properties.json` content that may have been pasted.
 ### Web UI won’t load
 
 1. Confirm you’re using the right port:

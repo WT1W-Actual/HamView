@@ -1,4 +1,3 @@
-#include <SPI.h>
 #include <TFT_eSPI.h>       // Hardware-specific library
 #include <FS.h>             // File System support - must be before WiFiManager
 using namespace fs;         // Make fs::FS available as FS for WiFiManager
@@ -95,12 +94,18 @@ static void attachWiFiEventLogging() {
 }
 
 // --- VARIABLES ---
-#define SCREEN_WIDTH  480
-#define SCREEN_HEIGHT 320
 #define MAX_SPOTS 50
 
+static constexpr int HEADER_TITLE_H = 30;
+static constexpr int HEADER_COL_H = 25;
+static constexpr int HEADER_H = HEADER_TITLE_H + HEADER_COL_H; // 55
+static constexpr int STATUS_H = 25;
+
+static int screenW() { return tft.width(); }
+static int screenH() { return tft.height(); }
+
 // Display mode
-bool hasScreen = false;  // Will be detected at startup
+bool hasScreen = true;  // Will be detected at startup
 bool webModeActive = false;
 
 // Spot history
@@ -120,7 +125,7 @@ int spotCount = 0;
 int displayOffset = 0;  // For scrolling
 unsigned long lastFetchTime = 0;
 const unsigned long FETCH_INTERVAL = 30000; // Fetch every 30 seconds
-bool useRestAPI = true;  // Use REST API instead of telnet
+bool useRestAPI = false;  // Use REST API instead of telnet (legacy; Telnet is recommended)
 
 static String urlEncode(const String &value) {
   static const char *hex = "0123456789ABCDEF";
@@ -149,6 +154,7 @@ void setupWebServer();
 String generateWebPage();
 void drawHeader();
 void displayStatus(String message);
+static void showMainMessage(const String &line1, const String &line2 = "", const String &line3 = "");
 void fetchAlertsREST();
 void parseAlertsJSON(String json);
 void addSpot(JsonObject spot);
@@ -169,7 +175,7 @@ void setup() {
   
   if (hasScreen) {
     Serial.println("Screen detected - using TFT display mode");
-    tft.println("Initializing...");
+    displayStatus("Initializing...");
   } else {
     Serial.println("No screen detected - will use web mode");
     webModeActive = true;
@@ -181,12 +187,11 @@ void setup() {
   hamAlertPass = preferences.getString("password", "");
   filterCallsign = preferences.getString("callsign", "");
   filterBand = preferences.getString("band", "");
-  useRestAPI = preferences.getBool("useREST", true);
+  // Default to Telnet on first boot; REST is kept as a legacy option.
+  useRestAPI = preferences.getBool("useREST", false);
   
   if (hasScreen) {
-    tft.println("Connect to WiFi AP:");
-    tft.println(" 'HamAlert-Setup'");
-    tft.println("to configure network.");
+    showMainMessage("Connect to WiFi AP:", "HamAlert-Setup", "to configure network.");
   }
 
   // 2. WiFi Manager (Captive Portal) with custom parameters
@@ -218,8 +223,19 @@ void setup() {
   WiFiManagerParameter custom_password("password", "HAM Alert Password", hamAlertPass.c_str(), 40, "type='password'");
   WiFiManagerParameter custom_callsign("callsign", "Filter Callsign (optional)", filterCallsign.c_str(), 20);
   WiFiManagerParameter custom_band("band", "Filter Band (optional, e.g. 20m)", filterBand.c_str(), 10);
-  WiFiManagerParameter custom_api("<br><label>Use REST API (recommended)</label>");
-  WiFiManagerParameter custom_apicheck("userest", "Use REST API", "T", 2, "type='checkbox' checked='checked'");
+  WiFiManagerParameter custom_api(
+    "<br><label>Use REST API <span style='opacity:.75'>(legacy)</span></label>"
+    "<div style='font-size:.9em;opacity:.75;margin:4px 0 8px 0'>"
+    "If REST fails (404/403/401), HamView auto-falls back to Telnet."
+    "</div>"
+  );
+  WiFiManagerParameter custom_apicheck(
+    "userest",
+    "Use REST API",
+    "T",
+    2,
+    useRestAPI ? "type='checkbox' checked='checked'" : "type='checkbox'"
+  );
   
   wm.addParameter(&custom_username);
   wm.addParameter(&custom_password);
@@ -591,38 +607,82 @@ void connectToHamAlert() {
 
 void drawHeader() {
   if (!hasScreen) return;  // Skip if no screen
+
+  const int w = screenW();
   
-  tft.fillRect(0, 0, SCREEN_WIDTH, 35, TFT_NAVY);
-  tft.setTextColor(TFT_YELLOW, TFT_NAVY);
-  tft.setTextSize(2);
-  tft.setCursor(5, 8);
-  tft.print("Callsign");
-  tft.setCursor(140, 8);
-  tft.print("Freq");
-  tft.setCursor(250, 8);
-  tft.print("Mode");
-  tft.setCursor(340, 8);
-  tft.print("Spotter");
+  // Title bar at very top
+  tft.fillRect(0, 0, w, HEADER_TITLE_H, TFT_DARKGREY);
+  tft.setTextColor(TFT_CYAN, TFT_DARKGREY);
+  tft.setTextSize(3);
+  const char* title = "WT1W Alerts";
+  const int titleW = tft.textWidth(title);
+  const int titleX = (w - titleW) / 2;
+  tft.setCursor(titleX, 5);
+  tft.print(title);
   
-  // WiFi status indicator
+  // WiFi status indicator in title bar
   if (WiFi.status() == WL_CONNECTED) {
-    tft.fillCircle(SCREEN_WIDTH - 15, 18, 8, TFT_GREEN);
+    tft.fillCircle(w - 15, 15, 8, TFT_GREEN);
   } else {
-    tft.fillCircle(SCREEN_WIDTH - 15, 18, 8, TFT_RED);
+    tft.fillCircle(w - 15, 15, 8, TFT_RED);
   }
+  
+  // Column headers below title
+  tft.fillRect(0, HEADER_TITLE_H, w, HEADER_COL_H, TFT_NAVY);
+  tft.setTextColor(TFT_YELLOW, TFT_NAVY);
+  tft.setTextSize(1);
+  tft.setCursor(5, 37);
+  tft.print("Callsign");
+  tft.setCursor(140, 37);
+  tft.print("Freq");
+  tft.setCursor(250, 37);
+  tft.print("Mode");
+  tft.setCursor(340, 37);
+  tft.print("Spotter");
 }
 
 void displayStatus(String message) {
   Serial.println(message);
   
   if (!hasScreen) return;  // Skip if no screen
+
+  const int w = screenW();
+  const int h = screenH();
+  const int statusY = h - STATUS_H;
   
   // Status bar at bottom
-  tft.fillRect(0, SCREEN_HEIGHT - 25, SCREEN_WIDTH, 25, TFT_DARKGREY);
+  tft.fillRect(0, statusY, w, STATUS_H, TFT_DARKGREY);
   tft.setTextColor(TFT_WHITE, TFT_DARKGREY);
   tft.setTextSize(1);
-  tft.setCursor(5, SCREEN_HEIGHT - 18);
+  // Center text vertically in the status bar (empirically good for size=1).
+  tft.setCursor(5, statusY + 7);
   tft.print(message);
+}
+
+static void showMainMessage(const String &line1, const String &line2, const String &line3) {
+  if (!hasScreen) return;
+
+  const int w = screenW();
+  const int h = screenH();
+  const int contentY = HEADER_H;
+  const int contentH = h - HEADER_H - STATUS_H;
+
+  tft.fillRect(0, contentY, w, contentH, TFT_BLACK);
+  tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+  tft.setTextSize(2);
+  int y = contentY + 20;
+  tft.setCursor(10, y);
+  tft.println(line1);
+  if (line2.length()) {
+    y += 26;
+    tft.setCursor(10, y);
+    tft.println(line2);
+  }
+  if (line3.length()) {
+    y += 26;
+    tft.setCursor(10, y);
+    tft.println(line3);
+  }
 }
 
 // Process telnet line
@@ -665,21 +725,24 @@ void processLineTelnet(String line) {
 
 void displayAllSpots() {
   if (!hasScreen) return;  // Skip if no screen
+
+  const int w = screenW();
+  const int h = screenH();
   
   // Clear display area (below header, above status)
-  tft.fillRect(0, 35, SCREEN_WIDTH, SCREEN_HEIGHT - 60, TFT_BLACK);
+  tft.fillRect(0, HEADER_H, w, h - HEADER_H - STATUS_H, TFT_BLACK);
   
   if (spotCount == 0) {
-    tft.setCursor(10, 60);
+    tft.setCursor(10, 80);
     tft.setTextColor(TFT_YELLOW, TFT_BLACK);
     tft.setTextSize(2);
     tft.println("No spots available yet...");
     return;
   }
   
-  int yPos = 40;
-  int lineHeight = 22;
-  int maxDisplaySpots = (SCREEN_HEIGHT - 60) / lineHeight;
+  int yPos = HEADER_H + 3;
+  int lineHeight = 20;
+  int maxDisplaySpots = (h - HEADER_H - STATUS_H) / lineHeight;
   
   for (int i = displayOffset; i < spotCount && i < (displayOffset + maxDisplaySpots); i++) {
     displaySpotLine(i, yPos);
@@ -689,14 +752,16 @@ void displayAllSpots() {
 
 void displaySpotLine(int index, int yPos) {
   if (!hasScreen) return;  // Skip if no screen
+
+  const int w = screenW();
   
   Spot &spot = spots[index];
   
   // Alternate row colors for better readability
   if (index % 2 == 0) {
-    tft.fillRect(0, yPos, SCREEN_WIDTH, 22, TFT_BLACK);
+    tft.fillRect(0, yPos, w, 22, TFT_BLACK);
   } else {
-    tft.fillRect(0, yPos, SCREEN_WIDTH, 22, 0x0841); // Very dark blue
+    tft.fillRect(0, yPos, w, 22, 0x0841); // Very dark blue
   }
   
   // Highlight new spots
@@ -734,29 +799,96 @@ void displaySpotLine(int index, int yPos) {
 
 // Detect if TFT screen is connected and working
 bool detectScreen() {
-  // For now, assume no screen is connected to avoid crashes
-  // The TFT_eSPI library will crash if hardware isn't properly connected
-  // To enable screen support, you need to:
-  // 1. Configure TFT_eSPI User_Setup.h with correct pins
-  // 2. Connect the TFT display hardware
-  // 3. Change this return value to true or add proper detection logic
+  // Safe mode: hold BOOT (GPIO0) during reset to skip TFT init.
+  pinMode(WIFI_RESET_PIN, INPUT_PULLUP);
+  delay(10);
+  if (digitalRead(WIFI_RESET_PIN) == LOW) {
+    Serial.println("[TFT] BOOT held: skipping TFT init (safe mode)");
+    Serial.flush();
+    return false;
+  }
+
+  // If the display backlight is wired to a GPIO, turn it on early.
+  // Many TFT breakouts default the LED pin to OFF unless driven.
+#if defined(TFT_BL)
+  pinMode(TFT_BL, OUTPUT);
+  #if defined(TFT_BACKLIGHT_ON)
+    digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+  #else
+    digitalWrite(TFT_BL, HIGH);
+  #endif
+  Serial.printf("[TFT] Backlight pin TFT_BL=%d -> ON\n", (int)TFT_BL);
+#else
+  Serial.println("[TFT] No TFT_BL defined; assuming backlight is hardwired/powered.");
+  Serial.println("[TFT] If the screen stays totally dark, wire LED/BL to 3.3V (or a GPIO through a resistor).");
+#endif
+
+  // Optional: a manual reset pulse before library init can help some modules.
+#if defined(TFT_RST) && (TFT_RST >= 0)
+  pinMode(TFT_RST, OUTPUT);
+  digitalWrite(TFT_RST, HIGH);
+  delay(5);
+  digitalWrite(TFT_RST, LOW);
+  delay(20);
+  digitalWrite(TFT_RST, HIGH);
+  delay(120);
+#endif
+
+  Serial.println("=== TFT SCREEN INITIALIZATION ===");
+  Serial.println("Attempting to initialize display...");
+  Serial.println("Pin configuration:");
+  Serial.println("   MOSI=11, MISO=13, SCLK=12, CS=10, DC=9, RST=8");
   
-  Serial.println("TFT screen detection disabled - using web mode");
-  return false;
-  
-  // Uncomment below if you have a TFT screen properly configured:
-  /*
-  bool screenWorking = false;
-  
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  Serial.println("[TFT] Target macro: CONFIG_IDF_TARGET_ESP32S3=1");
+#else
+  Serial.println("[TFT] Target macro: CONFIG_IDF_TARGET_ESP32S3 is NOT defined");
+#endif
+
+  // Diagnostic: if these addresses look tiny (e.g. 0x10/0x1C), TFT_eSPI is using an invalid base.
+#if defined(SPI_PORT) && defined(SPI_USER_REG) && defined(SPI_CMD_REG)
+  Serial.printf("[TFT] SPI_PORT=0x%08lX\n", (unsigned long)SPI_PORT);
+  Serial.printf("[TFT] SPI_USER_REG(SPI_PORT)=0x%08lX\n", (unsigned long)SPI_USER_REG(SPI_PORT));
+  Serial.printf("[TFT] SPI_CMD_REG(SPI_PORT)=0x%08lX\n", (unsigned long)SPI_CMD_REG(SPI_PORT));
+#else
+  Serial.println("[TFT] SPI register macros not available for diagnostics");
+#endif
+
+  Serial.flush();
+  delay(50);
+
+  // NOTE: Exceptions are typically disabled on embedded targets; a failed init may reboot.
+  Serial.println("[TFT] Calling tft.init()...");
+  Serial.flush();
   tft.init();
-  tft.setRotation(1); // Landscape
+  Serial.println("[TFT] tft.init() returned");
+  Serial.flush();
+
+  tft.setRotation(1); // Landscape mode
+  tft.fillScreen(TFT_BLACK);
+
+  // Quick visible bring-up: color flash + big text.
+  // If you see nothing here, it's almost always backlight/power or wiring/driver.
+  tft.fillScreen(TFT_RED);
+  delay(200);
+  tft.fillScreen(TFT_GREEN);
+  delay(200);
+  tft.fillScreen(TFT_BLUE);
+  delay(200);
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setTextSize(2);
-  
-  screenWorking = true;
-  return screenWorking;
-  */
+  tft.setCursor(10, 70);
+  tft.println("TFT OK");
+
+  // Test if we can write to the screen
+  hasScreen = true; // allow drawHeader/displayStatus to render during setup
+  drawHeader();
+  displayStatus("Display OK");
+
+  Serial.println("Display initialized successfully!");
+  Serial.println("=================================");
+  return true;
 }
 
 // Setup the web server for headless mode

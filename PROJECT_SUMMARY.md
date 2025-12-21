@@ -52,7 +52,7 @@ Built-in libraries (no installation needed):
 
 PlatformIO will automatically download and install dependencies on first build.
 
-## 🚀 Quick Start (3 Steps)
+## 🚀 Quick Start (5 Steps)
 
 ### Step 1: Open in VS Code with PlatformIO
 ```bash
@@ -60,27 +60,36 @@ cd hamview
 code .
 ```
 
-### Step 2: Configure Display in platformio.ini
+### Step 2: Verify platformio.ini has framework line
+Ensure this line exists:
+```ini
+[env:freenove_esp32_s3_wroom]
+platform = espressif32
+board = freenove_esp32_s3_wroom
+framework = arduino  # Required for ESP32 builds!
+```
+
+### Step 3: Configure Display in platformio.ini (Optional)
 Uncomment and edit the `build_flags` section:
 ```ini
 build_flags = 
     -DUSER_SETUP_LOADED=1
     -DILI9488_DRIVER=1     # Your display type
-    -DTFT_MISO=12          # Your wiring
+    -DTFT_MISO=13          # Your wiring
     -DTFT_MOSI=11
-    -DTFT_SCLK=10
-    -DTFT_CS=9
-    -DTFT_DC=8
-    -DTFT_RST=7
+    -DTFT_SCLK=12
+    -DTFT_CS=10
+    -DTFT_DC=9
+    -DTFT_RST=8
     # ... rest of flags
 ```
 
-### Step 3: Build and Upload
+### Step 4: Build and Upload
 ```bash
 pio run --target upload
 ```
 
-### Step 4: Configure WiFi
+### Step 5: Configure WiFi
 1. Connect to WiFi: **"HamAlert-Setup"**
 2. Enter your WiFi credentials and HAM Alert settings
 3. Click **Save & Connect**
@@ -113,7 +122,8 @@ Set during WiFi setup or by modifying code:
 | HAM Alert Pass | Password (telnet only) | "mypass" |
 | Filter Callsign | Show only this call | "W1AW" |
 | Filter Band | Show only this band | "20m" |
-| Use REST API | API vs Telnet | ☑ Checked |
+| Use REST API | Legacy mode (auto-falls back) | ☐ Unchecked (Telnet recommended) |
+
 
 ## 🔌 Wiring Example
 
@@ -121,11 +131,11 @@ Set during WiFi setup or by modifying code:
 ESP32-S3          TFT Display
 ────────          ───────────
 GPIO 11  ────────> MOSI
-GPIO 12  <──────── MISO
-GPIO 10  ────────> SCLK
-GPIO 9   ────────> CS
-GPIO 8   ────────> DC
-GPIO 7   ────────> RST
+GPIO 13  <──────── MISO
+GPIO 12  ────────> SCLK
+GPIO 10  ────────> CS
+GPIO 9   ────────> DC
+GPIO 8   ────────> RST
 3.3V     ────────> VCC
 GND      ────────> GND
 ```
@@ -136,6 +146,8 @@ GND      ────────> GND
 
 | Problem | Solution |
 |---------|----------|
+| Build error: NoneType | Add `framework = arduino` to platformio.ini |
+| JSON syntax errors | Remove JSON from main.cpp, ensure it starts with #include |
 | Display blank | Check platformio.ini build flags match wiring |
 | Can't upload | Check upload_port, try BOOT button, use `pio device list` |
 | No WiFi AP | Power cycle ESP32, use `pio device monitor` |
@@ -152,17 +164,17 @@ GND      ────────> GND
 
 ## 🔄 Operation Modes
 
-### REST API Mode (Recommended)
+### REST API Mode (Legacy)
 - Included for compatibility, but the legacy endpoint has been observed returning HTTP 404.
 - Firmware will auto-fallback to Telnet on 404/403/401.
 
-### Telnet Mode
+### Telnet Mode (Recommended)
 - Real-time spot streaming
 - Requires HAM Alert account credentials
 - Persistent connection to port 7300
 - Instant updates
 
-Switch modes in configuration portal or set `useRestAPI` in code.
+Switch modes in the configuration portal (REST checkbox is unchecked by default) or set `useRestAPI` in code.
 
 ## 🎨 Customization
 

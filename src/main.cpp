@@ -394,6 +394,10 @@ void loop() {
     Serial.println(WiFi.status() == WL_CONNECTED ? "Connected" : "Disconnected");
     Serial.print("IP: ");
     Serial.println(WiFi.localIP());
+    Serial.print("Mode: ");
+    Serial.println(useRestAPI ? "REST API" : "Telnet");
+    Serial.print("Telnet Connected: ");
+    Serial.println(client.connected() ? "Yes" : "No");
     Serial.print("Spots: ");
     Serial.println(spotCount);
     Serial.print("Free Heap: ");
@@ -409,13 +413,42 @@ void loop() {
     }
   } else {
     // Telnet mode - maintain persistent connection
-    if (!client.connected()) {
-      connectToHamAlert();
-    }
+    static unsigned long lastConnectAttempt = 0;
+    static unsigned long lastDataReceived = 0;
+    static bool wasConnected = false;
     
-    if (client.available()) {
-      String line = client.readStringUntil('\n');
-      processLineTelnet(line);
+    if (!client.connected()) {
+      if (wasConnected) {
+        Serial.println("[HamAlert] Connection lost");
+        wasConnected = false;
+      }
+      
+      // Reconnect every 10 seconds
+      if (millis() - lastConnectAttempt > 10000) {
+        lastConnectAttempt = millis();
+        connectToHamAlert();
+        if (client.connected()) {
+          wasConnected = true;
+          lastDataReceived = millis();
+        }
+      }
+    } else {
+      wasConnected = true;
+      
+      // Check for incoming data
+      if (client.available()) {
+        String line = client.readStringUntil('\n');
+        processLineTelnet(line);
+        lastDataReceived = millis();
+      }
+      
+      // Send keepalive if no data for 2 minutes
+      if (millis() - lastDataReceived > 120000) {
+        Serial.println("[HamAlert] Sending keepalive");
+        client.print("\r\n");
+        client.flush();
+        lastDataReceived = millis();
+      }
     }
   }
   
@@ -572,34 +605,82 @@ void addSpot(JsonObject spot) {
 // Telnet connection function
 void connectToHamAlert() {
   displayStatus("Connecting to HamAlert telnet...");
+  Serial.println("[HamAlert] Attempting connection...");
 
   if (client.connect(hamAlertHost, hamAlertPort)) {
-    Serial.println("Connected to HamAlert");
+    Serial.println("[HamAlert] TCP connected");
     
-    // Perform Login Sequence
+    // Perform Login Sequence - properly read responses
     // HamAlert Telnet expects standard login
-    delay(500);
-    if (client.available()) Serial.println(client.readString()); // Clear banner
+    delay(1000); // Wait for banner
     
+    // Read and display banner
+    String banner = "";
+    unsigned long startTime = millis();
+    while (client.available() && (millis() - startTime < 2000)) {
+      banner += client.readString();
+      delay(100);
+    }
+    if (banner.length() > 0) {
+      Serial.println("[HamAlert] Banner: " + banner);
+    }
+    
+    // Send username
+    Serial.println("[HamAlert] Sending username: " + hamAlertUser);
     client.print(hamAlertUser);
     client.print("\r\n");
-    delay(500);
+    client.flush();
+    delay(1000);
     
+    // Read username prompt response
+    String userResponse = "";
+    startTime = millis();
+    while (client.available() && (millis() - startTime < 2000)) {
+      userResponse += client.readString();
+      delay(100);
+    }
+    Serial.println("[HamAlert] Username response: " + userResponse);
+    
+    // Send password
+    Serial.println("[HamAlert] Sending password");
     client.print(hamAlertPass);
     client.print("\r\n");
-    delay(500);
+    client.flush();
+    delay(1000);
+    
+    // Read password response
+    String passResponse = "";
+    startTime = millis();
+    while (client.available() && (millis() - startTime < 2000)) {
+      passResponse += client.readString();
+      delay(100);
+    }
+    Serial.println("[HamAlert] Password response: " + passResponse);
 
     // CRITICAL: Switch to JSON mode for easier parsing
     // Standard cluster text is hard to parse; JSON is clean.
+    Serial.println("[HamAlert] Requesting JSON mode");
     client.print("set/json\r\n");
+    client.flush();
+    delay(1000);
+    
+    // Read JSON mode confirmation
+    String jsonResponse = "";
+    startTime = millis();
+    while (client.available() && (millis() - startTime < 2000)) {
+      jsonResponse += client.readString();
+      delay(100);
+    }
+    Serial.println("[HamAlert] JSON mode response: " + jsonResponse);
+    Serial.println("[HamAlert] Login complete - waiting for spots");
 
     if (hasScreen) {
       tft.fillScreen(TFT_BLACK);
       drawHeader();
-      displayStatus("Connected to telnet");
+      displayStatus("Connected - waiting for spots");
     }
   } else {
-    Serial.println("Connection failed");
+    Serial.println("[HamAlert] Connection failed");
     displayStatus("Connection Failed. Retrying...");
     delay(5000);
   }
@@ -687,7 +768,12 @@ static void showMainMessage(const String &line1, const String &line2, const Stri
 
 // Process telnet line
 void processLineTelnet(String line) {
-  Serial.println(line); // Debug
+  line.trim(); // Remove whitespace
+  
+  // Debug - show all lines received
+  if (line.length() > 0) {
+    Serial.println("[HamAlert RX]: " + line);
+  }
   
   // We only care about lines that look like JSON
   if (!line.startsWith("{")) return;
@@ -697,8 +783,9 @@ void processLineTelnet(String line) {
   DeserializationError error = deserializeJson(doc, line);
 
   if (error) {
-    Serial.print("deserializeJson() failed: ");
+    Serial.print("[HamAlert] JSON parse error: ");
     Serial.println(error.c_str());
+    Serial.println("[HamAlert] Failed line: " + line);
     return;
   }
 
@@ -718,6 +805,8 @@ void processLineTelnet(String line) {
   spots[0].dxcc = spot["dxcc"] | spot["country"] | "";
   spots[0].comment = spot["comment"] | spot["comments"] | "";
   spots[0].isNew = true;
+  
+  Serial.println("[HamAlert] New spot: " + spots[0].callsign + " on " + spots[0].frequency);
   
   // Refresh display
   displayAllSpots();

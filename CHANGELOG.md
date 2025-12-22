@@ -12,6 +12,12 @@ The project is currently evolving quickly; entries focus on user-visible behavio
 
 ## Unreleased
 
+- **Fixed**: Telnet connection issues preventing HamAlert updates from being received
+  - Added proper server response handling during login sequence
+  - Implemented automatic reconnection every 10 seconds if disconnected
+  - Added keepalive messages every 2 minutes to prevent server timeout
+  - Enhanced logging with `[HamAlert]` prefixed messages for easier debugging
+  - Added JSON mode confirmation to verify successful command execution
 - Web UI runs on port 8080 by default to avoid WiFiManager/port-80 bind conflicts.
 - Captive portal uses `172.16.27.1` as its AP gateway.
 - HamAlert REST legacy endpoint (`/api.php`) returns 404; firmware auto-falls back to Telnet.

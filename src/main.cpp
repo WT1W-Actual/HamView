@@ -733,15 +733,15 @@ void drawHeader() {
   tft.setTextSize(1);
   tft.setCursor(5, 37);
   tft.print("Call");
-  tft.setCursor(80, 37);
+  tft.setCursor(90, 37);
   tft.print("Freq");
-  tft.setCursor(170, 37);
+  tft.setCursor(200, 37);
   tft.print("Mode");
-  tft.setCursor(225, 37);
+  tft.setCursor(260, 37);
   tft.print("Cont");
-  tft.setCursor(280, 37);
+  tft.setCursor(315, 37);
   tft.print("Spotter");
-  tft.setCursor(380, 37);
+  tft.setCursor(420, 37);
   tft.print("Age");
 }
 
@@ -890,31 +890,31 @@ void displaySpotLine(int index, int yPos) {
   tft.print(displayCall);
   
   // Frequency
-  tft.setCursor(80, yPos + 5);
+  tft.setCursor(90, yPos + 5);
   String displayFreq = spot.frequency;
   if (displayFreq.length() > 8) displayFreq = displayFreq.substring(0, 8);
   tft.print(displayFreq);
   
   // Mode
-  tft.setCursor(170, yPos + 5);
+  tft.setCursor(200, yPos + 5);
   String displayMode = spot.mode;
   if (displayMode.length() > 5) displayMode = displayMode.substring(0, 5);
   tft.print(displayMode);
   
   // Continent
-  tft.setCursor(225, yPos + 5);
+  tft.setCursor(260, yPos + 5);
   String displayCont = spot.continent;
   if (displayCont.length() > 4) displayCont = displayCont.substring(0, 4);
   tft.print(displayCont);
   
   // Spotter
-  tft.setCursor(280, yPos + 5);
+  tft.setCursor(315, yPos + 5);
   String displaySpotter = spot.spotter;
   if (displaySpotter.length() > 10) displaySpotter = displaySpotter.substring(0, 10);
   tft.print(displaySpotter);
   
   // Age
-  tft.setCursor(380, yPos + 5);
+  tft.setCursor(420, yPos + 5);
   tft.print(formatAge(spot.receivedTime));
   
   // Mark as not new after first display

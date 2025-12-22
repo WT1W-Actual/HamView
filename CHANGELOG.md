@@ -12,6 +12,9 @@ The project is currently evolving quickly; entries focus on user-visible behavio
 
 ## Unreleased
 
+- **Changed**: Increased spot font size from 1 to 2 for better readability on TFT display
+- **Changed**: Reduced max spots from 50 to 10 (keeping only most recent spots)
+- **Changed**: Increased line height to accommodate larger text
 - **Added**: Spot age display showing time elapsed since spot was received (e.g., "5s", "2m", "1h")
   - Age column added to both TFT screen and web interface
   - Auto-updates on web page refresh

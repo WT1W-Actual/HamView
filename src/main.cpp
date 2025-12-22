@@ -94,7 +94,7 @@ static void attachWiFiEventLogging() {
 }
 
 // --- VARIABLES ---
-#define MAX_SPOTS 50
+#define MAX_SPOTS 10
 
 static constexpr int HEADER_TITLE_H = 30;
 static constexpr int HEADER_COL_H = 25;
@@ -855,7 +855,7 @@ void displayAllSpots() {
   }
   
   int yPos = HEADER_H + 3;
-  int lineHeight = 20;
+  int lineHeight = 28;  // Increased for larger text
   int maxDisplaySpots = (h - HEADER_H - STATUS_H) / lineHeight;
   
   for (int i = displayOffset; i < spotCount && i < (displayOffset + maxDisplaySpots); i++) {
@@ -873,15 +873,15 @@ void displaySpotLine(int index, int yPos) {
   
   // Alternate row colors for better readability
   if (index % 2 == 0) {
-    tft.fillRect(0, yPos, w, 22, TFT_BLACK);
+    tft.fillRect(0, yPos, w, 28, TFT_BLACK);
   } else {
-    tft.fillRect(0, yPos, w, 22, 0x0841); // Very dark blue
+    tft.fillRect(0, yPos, w, 28, 0x0841); // Very dark blue
   }
   
   // Highlight new spots
   uint16_t textColor = spot.isNew ? TFT_CYAN : TFT_GREEN;
   tft.setTextColor(textColor, (index % 2 == 0) ? TFT_BLACK : 0x0841);
-  tft.setTextSize(1);
+  tft.setTextSize(2);
   
   // Callsign
   tft.setCursor(5, yPos + 5);

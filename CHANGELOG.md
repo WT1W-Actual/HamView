@@ -12,6 +12,11 @@ The project is currently evolving quickly; entries focus on user-visible behavio
 
 ## Unreleased
 
+- **Added**: Automatic WiFi reconnection on startup - saves last successful WiFi credentials
+  - Attempts saved WiFi connection first (10 second timeout)
+  - Only shows captive portal if saved connection fails
+  - Faster startup when WiFi is available
+  - Hold BOOT button to force portal and reset saved WiFi
 - **Changed**: Increased spot font size from 1 to 2 for better readability on TFT display
 - **Changed**: Reduced max spots from 50 to 10 (keeping only most recent spots)
 - **Changed**: Increased line height to accommodate larger text

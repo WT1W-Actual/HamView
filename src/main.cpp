@@ -207,9 +207,41 @@ void setup() {
   // Default to Telnet on first boot; REST is kept as a legacy option.
   useRestAPI = preferences.getBool("useREST", false);
   
-  if (hasScreen) {
-    showMainMessage("Connect to WiFi AP:", "HamAlert-Setup", "to configure network.");
+  // Try to load saved WiFi credentials
+  String savedSSID = preferences.getString("wifi_ssid", "");
+  String savedPassword = preferences.getString("wifi_pass", "");
+  
+  bool connectedToSavedWiFi = false;
+  
+  // If we have saved credentials, try to connect first
+  if (savedSSID.length() > 0) {
+    if (hasScreen) {
+      showMainMessage("Connecting to saved WiFi:", savedSSID, "");
+    }
+    Serial.println("[WiFi] Attempting connection to saved network: " + savedSSID);
+    
+    connectedToSavedWiFi = connectStaWithTimeout(savedSSID, savedPassword, 10000);
+    
+    if (connectedToSavedWiFi) {
+      Serial.println("[WiFi] Connected to saved network successfully!");
+      if (hasScreen) {
+        showMainMessage("WiFi Connected!", savedSSID, WiFi.localIP().toString());
+        delay(2000);
+      }
+    } else {
+      Serial.println("[WiFi] Failed to connect to saved network, will show config portal");
+      if (hasScreen) {
+        showMainMessage("Saved WiFi failed", "Opening config portal...", "");
+        delay(1000);
+      }
+    }
   }
+  
+  // Only show captive portal if we didn't connect to saved WiFi
+  if (!connectedToSavedWiFi) {
+    if (hasScreen) {
+      showMainMessage("Connect to WiFi AP:", "HamAlert-Setup", "to configure network.");
+    }
 
   // 2. WiFi Manager (Captive Portal) with custom parameters
   // IMPORTANT: keep WiFiManager in a limited scope so its internal WebServer
@@ -323,6 +355,10 @@ void setup() {
   preferences.putString("callsign", newFilterCallsign);
   preferences.putString("band", newFilterBand);
   preferences.putBool("useREST", newUseRestAPI);
+  
+  // Save WiFi credentials for next boot
+  preferences.putString("wifi_ssid", WiFi.SSID());
+  preferences.putString("wifi_pass", WiFi.psk());
 
   // Belt-and-suspenders: ensure portal components are stopped before destruct.
   (void)wm.stopConfigPortal();
@@ -335,6 +371,8 @@ void setup() {
   filterCallsign = newFilterCallsign;
   filterBand = newFilterBand;
   useRestAPI = newUseRestAPI;
+  
+  } // End of if (!connectedToSavedWiFi)
   
   Serial.println("\n=== WiFi Connected ===");
   Serial.print("IP Address: ");

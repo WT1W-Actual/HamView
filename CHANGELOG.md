@@ -12,6 +12,7 @@ The project is currently evolving quickly; entries focus on user-visible behavio
 
 ## Unreleased
 
+- **Added**: Continent information now displayed for all spotted calls on both TFT screen and web interface
 - **Fixed**: Telnet connection issues preventing HamAlert updates from being received
   - Added proper server response handling during login sequence
   - Implemented automatic reconnection every 10 seconds if disconnected

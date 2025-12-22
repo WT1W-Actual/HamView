@@ -116,6 +116,7 @@ struct Spot {
   String spotter;
   String time;
   String dxcc;
+  String continent;
   String comment;
   bool isNew;
 };
@@ -596,6 +597,7 @@ void addSpot(JsonObject spot) {
   spots[spotCount].spotter = spot["spotter"] | spot["de"] | "";
   spots[spotCount].time = spot["time"] | "";
   spots[spotCount].dxcc = spot["dxcc"] | spot["country"] | "";
+  spots[spotCount].continent = spot["continent"] | spot["cont"] | "";
   spots[spotCount].comment = spot["comment"] | spot["comments"] | "";
   spots[spotCount].isNew = true;
   
@@ -714,11 +716,13 @@ void drawHeader() {
   tft.setTextSize(1);
   tft.setCursor(5, 37);
   tft.print("Callsign");
-  tft.setCursor(140, 37);
+  tft.setCursor(100, 37);
   tft.print("Freq");
-  tft.setCursor(250, 37);
+  tft.setCursor(200, 37);
   tft.print("Mode");
-  tft.setCursor(340, 37);
+  tft.setCursor(260, 37);
+  tft.print("Cont");
+  tft.setCursor(320, 37);
   tft.print("Spotter");
 }
 
@@ -803,6 +807,7 @@ void processLineTelnet(String line) {
   spots[0].spotter = spot["spotter"] | spot["de"] | "";
   spots[0].time = spot["time"] | "";
   spots[0].dxcc = spot["dxcc"] | spot["country"] | "";
+  spots[0].continent = spot["continent"] | spot["cont"] | "";
   spots[0].comment = spot["comment"] | spot["comments"] | "";
   spots[0].isNew = true;
   
@@ -861,23 +866,29 @@ void displaySpotLine(int index, int yPos) {
   // Callsign
   tft.setCursor(5, yPos + 5);
   String displayCall = spot.callsign;
-  if (displayCall.length() > 12) displayCall = displayCall.substring(0, 12);
+  if (displayCall.length() > 10) displayCall = displayCall.substring(0, 10);
   tft.print(displayCall);
   
   // Frequency
-  tft.setCursor(140, yPos + 5);
+  tft.setCursor(100, yPos + 5);
   String displayFreq = spot.frequency;
-  if (displayFreq.length() > 10) displayFreq = displayFreq.substring(0, 10);
+  if (displayFreq.length() > 9) displayFreq = displayFreq.substring(0, 9);
   tft.print(displayFreq);
   
   // Mode
-  tft.setCursor(250, yPos + 5);
+  tft.setCursor(200, yPos + 5);
   String displayMode = spot.mode;
-  if (displayMode.length() > 8) displayMode = displayMode.substring(0, 8);
+  if (displayMode.length() > 6) displayMode = displayMode.substring(0, 6);
   tft.print(displayMode);
   
+  // Continent
+  tft.setCursor(260, yPos + 5);
+  String displayCont = spot.continent;
+  if (displayCont.length() > 4) displayCont = displayCont.substring(0, 4);
+  tft.print(displayCont);
+  
   // Spotter
-  tft.setCursor(340, yPos + 5);
+  tft.setCursor(320, yPos + 5);
   String displaySpotter = spot.spotter;
   if (displaySpotter.length() > 12) displaySpotter = displaySpotter.substring(0, 12);
   tft.print(displaySpotter);
@@ -1002,6 +1013,7 @@ void setupWebServer() {
       json += "\"spotter\":\"" + spots[i].spotter + "\",";
       json += "\"time\":\"" + spots[i].time + "\",";
       json += "\"dxcc\":\"" + spots[i].dxcc + "\",";
+      json += "\"continent\":\"" + spots[i].continent + "\",";
       json += "\"comment\":\"" + spots[i].comment + "\",";
       json += "\"isNew\":" + String(spots[i].isNew ? "true" : "false");
       json += "}";
@@ -1078,12 +1090,12 @@ String generateWebPage() {
   html += "    let tbody = document.getElementById('spots-body');";
   html += "    tbody.innerHTML = '';";
   html += "    if (data.length === 0) {";
-  html += "      tbody.innerHTML = '<tr><td colspan=\"7\" class=\"no-data\">No spots available yet...</td></tr>';";
+  html += "      tbody.innerHTML = '<tr><td colspan=\"8\" class=\"no-data\">No spots available yet...</td></tr>';";
   html += "    } else {";
   html += "      data.forEach(spot => {";
   html += "        let row = tbody.insertRow();";
   html += "        row.className = spot.isNew ? 'new-spot' : 'old-spot';";
-  html += "        row.innerHTML = `<td>${spot.callsign}</td><td>${spot.frequency}</td><td>${spot.mode}</td><td>${spot.spotter}</td><td>${spot.time}</td><td>${spot.dxcc}</td><td>${spot.comment}</td>`;";
+  html += "        row.innerHTML = `<td>${spot.callsign}</td><td>${spot.frequency}</td><td>${spot.mode}</td><td>${spot.spotter}</td><td>${spot.time}</td><td>${spot.continent}</td><td>${spot.dxcc}</td><td>${spot.comment}</td>`;";
   html += "      });";
   html += "    }";
   html += "  });";
@@ -1107,11 +1119,11 @@ String generateWebPage() {
   html += "</span></div>";
   html += "</div>";
   html += "<table><thead><tr>";
-  html += "<th>Callsign</th><th>Frequency</th><th>Mode</th><th>Spotter</th><th>Time</th><th>DXCC</th><th>Comment</th>";
+  html += "<th>Callsign</th><th>Frequency</th><th>Mode</th><th>Spotter</th><th>Time</th><th>Continent</th><th>DXCC</th><th>Comment</th>";
   html += "</tr></thead><tbody id='spots-body'>";
   
   if (spotCount == 0) {
-    html += "<tr><td colspan='7' class='no-data'>No spots available yet...</td></tr>";
+    html += "<tr><td colspan='8' class='no-data'>No spots available yet...</td></tr>";
   } else {
     for (int i = 0; i < spotCount; i++) {
       String rowClass = spots[i].isNew ? "new-spot" : "old-spot";
@@ -1121,6 +1133,7 @@ String generateWebPage() {
       html += "<td>" + spots[i].mode + "</td>";
       html += "<td>" + spots[i].spotter + "</td>";
       html += "<td>" + spots[i].time + "</td>";
+      html += "<td>" + spots[i].continent + "</td>";
       html += "<td>" + spots[i].dxcc + "</td>";
       html += "<td>" + spots[i].comment + "</td>";
       html += "</tr>";

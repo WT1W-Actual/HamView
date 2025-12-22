@@ -144,6 +144,17 @@ static String formatAge(unsigned long receivedTime) {
   }
 }
 
+static String formatFrequency(const String &freq) {
+  // Convert frequency to float and format to 3 decimal places
+  float freqVal = freq.toFloat();
+  if (freqVal > 0) {
+    char buffer[12];
+    snprintf(buffer, sizeof(buffer), "%.3f", freqVal);
+    return String(buffer);
+  }
+  return freq; // Return original if conversion fails
+}
+
 static String urlEncode(const String &value) {
   static const char *hex = "0123456789ABCDEF";
   String out;
@@ -929,7 +940,7 @@ void displaySpotLine(int index, int yPos) {
   
   // Frequency
   tft.setCursor(90, yPos + 5);
-  String displayFreq = spot.frequency;
+  String displayFreq = formatFrequency(spot.frequency);
   if (displayFreq.length() > 8) displayFreq = displayFreq.substring(0, 8);
   tft.print(displayFreq);
   
@@ -1070,7 +1081,7 @@ void setupWebServer() {
       if (i > 0) json += ",";
       json += "{";
       json += "\"callsign\":\"" + spots[i].callsign + "\",";
-      json += "\"frequency\":\"" + spots[i].frequency + "\",";
+      json += "\"frequency\":\"" + formatFrequency(spots[i].frequency) + "\",";
       json += "\"mode\":\"" + spots[i].mode + "\",";
       json += "\"spotter\":\"" + spots[i].spotter + "\",";
       json += "\"time\":\"" + spots[i].time + "\",";
@@ -1192,7 +1203,7 @@ String generateWebPage() {
       String rowClass = spots[i].isNew ? "new-spot" : "old-spot";
       html += "<tr class='" + rowClass + "'>";
       html += "<td>" + spots[i].callsign + "</td>";
-      html += "<td>" + spots[i].frequency + "</td>";
+      html += "<td>" + formatFrequency(spots[i].frequency) + "</td>";
       html += "<td>" + spots[i].mode + "</td>";
       html += "<td>" + spots[i].spotter + "</td>";
       html += "<td>" + spots[i].time + "</td>";

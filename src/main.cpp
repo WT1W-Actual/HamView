@@ -917,12 +917,6 @@ void displaySpotLine(int index, int yPos) {
   tft.setCursor(380, yPos + 5);
   tft.print(formatAge(spot.receivedTime));
   
-  // Skip old spotter line that was below
-  tft.setCursor(999, yPos + 5);
-  String displaySpotter = spot.spotter;
-  if (displaySpotter.length() > 12) displaySpotter = displaySpotter.substring(0, 12);
-  tft.print(displaySpotter);
-  
   // Mark as not new after first display
   spots[index].isNew = false;
 }

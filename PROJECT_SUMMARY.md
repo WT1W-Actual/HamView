@@ -190,7 +190,8 @@ uint16_t textColor = spot.isNew ? TFT_CYAN : TFT_GREEN;
 
 Increase spot storage:
 ```cpp
-#define MAX_SPOTS 50  // Store up to 50 spots
+#define MAX_SPOTS 5  // Default: Store up to 5 spots
+                     // Increase if you want more history
 ```
 
 ## 📝 API Information

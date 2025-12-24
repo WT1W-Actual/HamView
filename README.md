@@ -48,6 +48,12 @@ framework = arduino  # Required for ESP32 builds
 Build + upload:
 - `pio run -t upload`
 
+Startup behavior:
+- On first boot (or after BOOT-button reset), shows captive portal
+- On subsequent boots, attempts saved WiFi connection first (10s timeout)
+- Falls back to captive portal only if saved WiFi fails
+- Hold BOOT button during power-on to force portal and reset credentials
+
 First-time provisioning:
 1. Connect your phone/laptop to **HamAlert-Setup**
 2. Open **http://172.16.27.1/** if the captive portal doesn’t pop

@@ -94,7 +94,7 @@ static void attachWiFiEventLogging() {
 }
 
 // --- VARIABLES ---
-#define MAX_SPOTS 10
+#define MAX_SPOTS 5
 
 static constexpr int HEADER_TITLE_H = 30;
 static constexpr int HEADER_COL_H = 25;
@@ -779,18 +779,18 @@ void drawHeader() {
   // Column headers below title
   tft.fillRect(0, HEADER_TITLE_H, w, HEADER_COL_H, TFT_NAVY);
   tft.setTextColor(TFT_YELLOW, TFT_NAVY);
-  tft.setTextSize(1);
-  tft.setCursor(5, 37);
+  tft.setTextSize(2);
+  tft.setCursor(5, 35);
   tft.print("Call");
-  tft.setCursor(90, 37);
+  tft.setCursor(90, 35);
   tft.print("Freq");
-  tft.setCursor(200, 37);
+  tft.setCursor(200, 35);
   tft.print("Mode");
-  tft.setCursor(260, 37);
+  tft.setCursor(260, 35);
   tft.print("Cont");
-  tft.setCursor(315, 37);
+  tft.setCursor(315, 35);
   tft.print("Spotter");
-  tft.setCursor(420, 37);
+  tft.setCursor(420, 35);
   tft.print("Age");
 }
 

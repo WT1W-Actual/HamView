@@ -100,6 +100,8 @@ pio run -t upload  # Upload
 
 #### 6. First Time Setup
 
+**Note**: After initial setup, the device remembers your WiFi credentials and auto-connects on subsequent boots. The setup portal only appears on first boot or if saved WiFi fails.
+
 1. After upload, the ESP32 creates a WiFi access point: **"HamAlert-Setup"**
 2. On your phone/computer:
    - Connect to WiFi network "HamAlert-Setup"

@@ -13,8 +13,12 @@ Note: BOOT-at-boot is also used to reset WiFiManager credentials.
 ## Enabling TFT mode
 
 1. Wire the display (see [WIRING.txt](../WIRING.txt)).
-   - If the screen is totally dark, it’s usually the **backlight (LED/BL) pin** not being powered.
-2. Configure TFT_eSPI via build flags in [platformio.ini](../platformio.ini).
+   - If the screen is totally dark, it’s usually the **backlight (LED/BL) pin** not being powered.   - Quick test: connect LED/BL to 3.3V (works if module has onboard resistor)
+   - For GPIO control, add to platformio.ini build flags:
+     ```ini
+     -DTFT_BL=6              ; GPIO pin for backlight
+     -DTFT_BACKLIGHT_ON=HIGH ; or LOW depending on module
+     ```2. Configure TFT_eSPI via build flags in [platformio.ini](../platformio.ini).
    - Set the correct driver (`ILI9488`, `ILI9341`, `ST7796`, etc.)
    - Set pins (MOSI/MISO/SCLK/CS/DC/RST)
 3. Build + upload, and watch the serial logs (`pio device monitor -b 115200`) for TFT init messages.
